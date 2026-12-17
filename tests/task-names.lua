@@ -1,0 +1,356 @@
+-- Run from the repo root with luajit tests/task-names.lua or rex do --all tests/task-names.lua.
+-- Fake sessions, timers and files. The LuaJIT fallback snapshots tables in memory.
+local function copy(value)
+  if type(value) ~= 'table' then return value end
+  local result = {}
+  for k, v in pairs(value) do result[k] = copy(v) end
+  return result
+end
+local json = rex and rex.json or {encode=copy, decode=copy}
+local files, events, timers, reads, writes = {}, {}, {}, 0, 0
+local views, statuses, execs, requests, histories = 0, 0, 0, 0, 0
+local cache = '/fake/.cache/rex-tools/'
+local sid, wid = "session:1", "window:12345678"
+local default = "Window 12345678"
+local function pane(id, label, app, title)
+  return { block_id = "block:" .. id, label = label, creator_name = "com.superlogical.terminal", flavor = "com.superlogical.terminal.shell",
+           app = app, title = title, state = "working", pid = 123 }
+end
+local a = pane("aaaaaaaa", "shell", "codex", "⠧ 修复登录 | repo")
+local b = pane("bbbbbbbb", "手工 CR", "claude-code", "✳ 审查代码")
+local blocks = { a, b }
+local win = { window_id = wid, label = default, layers = {{kind = "tiled", blocks = blocks}} }
+local view = { windows = {win}, active_window_id = wid }
+local now, lookups = 1234, 0
+local function call(method, arg)
+  if method == "session.list" then return {sessions = {{session_id = sid}}} end
+  if method == "session.view" then views = views + 1 return copy(view) end
+  if method == "session.set_window_label" then
+    for _, window in ipairs(view.windows) do
+      if window.window_id == arg.window_id then window.label = arg.label == "" and default or arg.label end
+    end
+    writes = writes + 1
+    return {revision = writes}
+  end
+  local panes = {}
+  for _, window in ipairs(view.windows) do
+    for _, layer in ipairs(window.layers) do
+      for _, p in ipairs(layer.blocks) do table.insert(panes, p) end
+    end
+  end
+  for _, p in ipairs(panes) do
+    if p.block_id == arg.block_id then
+      if method == "session.set_block_label" then
+        p.label = arg.label
+        writes = writes + 1
+        return {revision = writes}
+      end
+      if arg.method == "program_status" then
+        statuses = statuses + 1
+        return {records = {{state = p.state, app = p.app, updated_at = p.updated, owner = {pid = p.agent_pid or 123, name=p.owner}}}}
+      end
+      if arg.method == 'list_dir' then
+        assert(arg.args.path == '~/.cache/rex-tools/titles-v1/' .. p.block_id:sub(7))
+        assert(arg.args.limit == 2 and arg.args.prefix == 'v1~' and arg.args.files)
+        lookups = lookups + 1
+        return {entries=p.marker and {{file=true, name=p.marker}} or {}}
+      end
+      if arg.method == "title" then
+        reads = reads + 1
+        return {title = p.title, owner = {pid = p.pid, name=p.owner}}
+      end
+    end
+  end
+  error("unexpected call: " .. method)
+end
+local function flush()
+  local queue = timers
+  timers = {}
+  for _, timer in ipairs(queue) do if not timer.cancelled then timer.run() end end
+end
+local function start(clean, shared)
+  events, timers = {}, {}
+  local stub = {
+    args = {clean = clean, shared_seen = shared, history = shared}, call = call, json = json,
+    exec = function() execs = execs + 1 return {code=1} end,
+    on = function(name, cb) events[name] = cb end,
+    after = function(_, cb)
+      local timer = {run = cb, cancel = function(self) self.cancelled = true end}
+      table.insert(timers, timer)
+      return timer
+    end,
+  }
+  local fs = {open = function(path, mode)
+    if mode == 'r' and not files[path] then return nil end
+    if mode == 'w' then files[path] = '' end
+    if path == cache .. 'seen.request' then requests = requests + 1 end
+    return {read = function() return files[path] end, close = function() return true end,
+            write = function(_, content) files[path] = content return true end}
+  end}
+  local function rename(src, dst)
+    if dst == cache .. 'events-local.json' then histories = histories + 1 end
+    files[dst], files[src] = files[src], nil
+    return true
+  end
+  local env = setmetatable({rex=stub, io=fs, os={getenv=function() return "/fake" end,
+                            time=function() return now end, remove=function(path) files[path]=nil end,
+                            rename=rename}}, {__index=_G})
+  setfenv(assert(loadfile("plugins/status-badges/status-badges.lua")), env)()
+  flush()
+end
+local function queue_status(p, ev)
+  events["terminal.program_status_changed"]({session_id=sid,block_id=p.block_id}, ev or {})
+end
+local function status(p)
+  queue_status(p)
+  flush()
+end
+local function sync()
+  events.session_view_changed({session_id=sid},{})
+  flush()
+end
+local function eq(actual, expected)
+  assert(actual == expected, tostring(actual) .. " != " .. tostring(expected))
+end
+start()
+eq(a.label, "修复登录")
+eq(b.label, "手工 CR")
+eq(win.label, "修复登录 ⏳")
+local old_reads, old_writes = reads, writes
+sync()
+eq(reads, old_reads)
+a.title = "⠧ 修复登录 | repo"
+status(a)
+eq(writes, old_writes)
+a.state, b.state = "idle", "idle"
+status(b)
+status(a)
+eq(win.label, "修复登录")
+a.title = "新任务 | repo"
+start()
+eq(a.label, "新任务")
+eq(win.label, "新任务")
+a.label, win.label = "手动分屏", "手动窗口 ✅"
+a.title = "不能覆盖 | repo"
+status(a) -- user rename before the debounced view refresh
+sync()
+start()
+eq(a.label, "手动分屏")
+eq(win.label, "手动窗口 ✅")
+a.label, win.label = "Block aaaaaaaa", default
+sync()
+eq(a.label, "不能覆盖")
+eq(win.label, "不能覆盖")
+a.pid, a.title = 999, "run --token secret"
+status(a)
+eq(a.label, "不能覆盖")
+b.label = "Block bbbbbbbb"
+sync()
+eq(b.label, "审查代码")
+eq(win.label, "不能覆盖")
+table.remove(blocks, 1)
+sync()
+eq(win.label, "审查代码")
+b.label = "自定义"
+start(true)
+eq(b.label, "自定义")
+eq(win.label, default)
+-- Unsupported agents and shell-owned command lines stay untouched.
+b.label, b.app, b.title = "shell", "antigravity", "run --token secret"
+start()
+eq(b.label, "shell")
+eq(win.label, default)
+b.app, b.pid = "codex", 999
+status(b)
+eq(b.label, "shell")
+b.pid, b.title = 123, "⠴ Codex | repo"
+status(b)
+eq(b.label, "shell")
+b.title, b.state = "第二项 | repo", "blocked"
+status(b)
+eq(b.label, "第二项")
+eq(win.label, "第二项 🟠")
+b.state = "done"
+status(b)
+eq(win.label, "第二项 ✅")
+win.label = "手输"
+events.active_window_changed({session_id=sid}, {window_id=wid})
+eq(win.label, "手输")
+sync()
+b.label = "shell"
+sync()
+start()
+eq(b.label, "shell")
+eq(win.label, "手输 ✅")
+b.state = "idle"
+status(b)
+eq(win.label, "手输")
+b.label = "Block bbbbbbbb"
+sync()
+eq(b.label, "第二项")
+start(true)
+eq(b.label, "")
+eq(win.label, "手输")
+print("PASS task names, badges, manual edits, restart, reset, split, cleanup")
+
+-- Supervised workers are idle until an unread completion needs a receipt.
+assert(execs > 0, 'standalone watcher did not use the legacy receipt reader')
+local old_execs = execs
+blocks[2], a.state, a.label, a.pid = a, 'idle', 'shell', 123
+a.title, b.label, win.label = 'First | repo', 'shell', default
+start(false, true)
+eq(requests, 0)
+local initial_views, initial_statuses, initial_reads = views, statuses, reads
+for _, state in ipairs({'working', 'blocked', 'error', 'error', 'done'}) do
+  a.state = state
+  queue_status(a, {record={state=state}})
+  events.session_view_changed({session_id=sid}, {})
+end
+b.state, b.title = 'working', 'Final | repo'
+for i = 1, 30 do queue_status(b, {state=b.state}) end
+eq(views, initial_views)
+a.label, win.label = 'Manual pane', 'Manual tab'
+flush()
+eq(views, initial_views + 1)
+eq(statuses, initial_statuses + 2)
+eq(reads, initial_reads + 1)
+eq(a.label, 'Manual pane')
+eq(b.label, 'Final')
+eq(win.label, 'Manual tab ⏳')
+eq(histories, 1)
+local rows = json.decode(files[cache .. 'events-local.json'])
+eq(#rows, 5)
+for i, state in ipairs({'working', 'blocked', 'error', 'done', 'working'}) do
+  eq(rows[i].state, state)
+  eq(rows[i].bid, i == 5 and b.block_id or a.block_id)
+  eq(rows[i].ts, 1234)
+end
+eq(requests, 1)
+files[cache .. 'seen.tsv'] = 'FOCUSED\t' .. sid .. '\nRECEIPT\t' .. a.block_id .. '\t1.000000\n'
+flush()
+eq(requests, 1)
+-- Payload-free events still retain transient states, including across restarts.
+start(false, true)
+initial_views = views
+b.state = 'error'
+queue_status(b)
+b.state = 'blocked'
+queue_status(b)
+flush()
+eq(views, initial_views + 1)
+rows = json.decode(files[cache .. 'events-local.json'])
+eq(#rows, 7)
+eq(rows[6].state, 'error')
+eq(rows[7].state, 'blocked')
+eq(win.label, 'Manual tab 🟠')
+-- Focus during the coalescing window must consume the pending completion.
+b.state, b.updated = 'done', '1970-01-01T00:00:10Z'
+queue_status(b, {state='done'})
+events.active_window_changed({session_id=sid}, {window_id=wid})
+flush()
+eq(win.label, 'Manual tab')
+-- During grace an updated snapshot clears the badge without clobbering a rename.
+b.updated = '1970-01-01T00:00:20Z'
+status(b)
+eq(win.label, 'Manual tab')
+win.label = 'Edited during grace'
+files[cache .. 'seen.tsv'] = 'FOCUSED\t' .. sid .. '\nRECEIPT\t' .. b.block_id .. '\t20.000000\n'
+local prior_requests = requests
+flush()
+flush()
+eq(win.label, 'Edited during grace')
+eq(requests, prior_requests)
+eq(execs, old_execs)
+-- An old focus from disk cannot dismiss a task when polling first resumes.
+files[cache .. 'seen.tsv'] = 'FOCUSED\tprevious\nRECEIPT\t' .. a.block_id .. '\t1.000000\n'
+b.updated = '1970-01-01T00:00:30Z'
+start(false, true)
+eq(win.label, 'Edited during grace ✅')
+files[cache .. 'seen.tsv'] = 'FOCUSED\t' .. sid .. '\n'
+flush()
+eq(win.label, 'Edited during grace ✅')
+files[cache .. 'seen.tsv'] = 'FOCUSED\tother\n'
+flush()
+files[cache .. 'seen.tsv'] = 'FOCUSED\t' .. sid .. '\n'
+flush()
+eq(win.label, 'Edited during grace')
+eq(execs, old_execs)
+-- The final history write must survive cancellation of the session timer.
+initial_views = views
+queue_status(b, {state='working'})
+events.session_destroyed({session_id=sid}, {})
+flush()
+eq(views, initial_views)
+rows = json.decode(files[cache .. 'events-local.json'])
+eq(rows[#rows].state, 'working')
+print('PASS shared receipts, bursts, intermediate history, rename and focus races')
+
+eq(lookups, 0)
+files['/fake/.local/share/rex-smart-titles/rex-title.py'] = 'installed'
+local function submit(p, topic, name, key)
+  p.owner = 'agent'
+  p.marker = table.concat({'v1', key or '1234567890abcdef', '123', p.app, p.owner, now, topic, name}, '~')
+end
+local c = pane('cccccccc', 'shell', 'claude-code', 'Native C')
+local d = pane('dddddddd', 'shell', 'codex', 'Native D')
+local other = {window_id='window:87654321', label='Window 87654321', layers={{kind='tiled', blocks={c}}}}
+view.windows[2] = other
+blocks[1], blocks[2] = a, b
+win.layers[2] = {kind='floating', blocks={d}}
+a.label, b.label, win.label = 'shell', 'shell', default
+a.app, b.app, a.state, b.state = 'codex', 'claude-code', 'working', 'idle'
+submit(a, '登录', '修复登录超时')
+submit(b, '支付', '支付接口回归测试')
+submit(c, '部署', '部署服务')
+submit(d, '浮层', '不应使用')
+start(false, true)
+eq(lookups, 3)
+eq(a.label, '修复登录超时')
+eq(b.label, '支付接口回归测试')
+eq(d.label, 'shell')
+eq(win.label, '登录 · 支付 ⏳')
+eq(other.label, '部署服务 ⏳')
+old_writes = writes
+sync()
+eq(lookups, 3)
+eq(writes, old_writes)
+start(false, true)
+eq(writes, old_writes)
+submit(a, '测试', '回归测试')
+status(a)
+eq(a.label, '修复登录超时')
+submit(a, '支付', '修复支付超时')
+now = now + 301
+flush()
+flush()
+eq(a.label, '修复支付超时')
+eq(win.label, '支付 ⏳')
+submit(a, '重构', '重构支付模块', 'abcdabcdabcdabcd')
+a.state = 'blocked'
+status(a)
+eq(win.label, '重构 · 支付 🟠')
+other.layers[1].blocks[2] = table.remove(blocks, 2)
+sync()
+eq(other.label, '部署 · 支付 ⏳')
+eq(win.label, '重构支付模块 🟠')
+a.agent_pid, a.pid, a.title, a.state = 555, 555, '原生名称 | repo', 'error'
+status(a)
+eq(a.label, '原生名称')
+eq(win.label, '原生名称 🔴')
+a.agent_pid, a.pid = 123, 123
+for _, invalid in ipairs({'bad\nname', 'badge ✅', string.rep('长', 33), 'http://example.org'}) do
+  submit(a, '无效', invalid)
+  status(a)
+  eq(a.label, '原生名称')
+end
+submit(a, '旧任务', '过期标题')
+now = now + 86401
+status(a)
+eq(a.label, '原生名称')
+a.label, win.label = '手动 Pane', '手动 Tab'
+submit(a, '新任务', '不覆盖手动名称')
+status(a)
+start(false, true)
+eq(a.label, '手动 Pane')
+eq(win.label, '手动 Tab 🔴')
+print('PASS smart titles, owner, cooldown, new conversation, tab moves, manual labels and invalid markers')

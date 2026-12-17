@@ -1,0 +1,182 @@
+"""Usage sources for the Rex card. Discovery never starts a provider process."""
+from __future__ import annotations
+
+import heapq
+import json
+import os
+import re
+import shutil
+from datetime import datetime
+from functools import partial
+from pathlib import Path
+
+import rex_core
+
+# Seconds between automatic checks.
+TTL = {"codex": 120, "antigravity": 180}
+BILLING = {}
+PROVIDERS = frozenset({"codex", "antigravity"})
+
+
+def enabled():
+    try:
+        configured = rex_core.settings().get("providers")
+    except (OSError, ValueError):
+        return set()
+    if configured is None:
+        return PROVIDERS
+    if not isinstance(configured, list):
+        return set()
+    return PROVIDERS.intersection(name for name in configured if isinstance(name, str))
+
+
+def available_tasks():
+    selected = enabled()
+    tasks = {}
+    if "codex" in selected and (Path.home() / ".codex/sessions").is_dir():
+        tasks["codex"] = fetch_codex
+    if "antigravity" in selected:
+        agy = shutil.which(rex_core.binary("agy"))
+        if agy:
+            tasks["antigravity"] = partial(fetch_antigravity, agy)
+    return tasks
+
+
+def parse_iso_ts(s: str | None) -> float | None:
+    if not s:
+        return None
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        return datetime.fromisoformat(s).timestamp()
+    except Exception:
+        return None
+
+
+def parse_human_number(tok: str) -> float:
+    m = re.match(r"^([0-9]+(?:\.[0-9]+)?)\s*([KMB])?$", tok.strip(), re.I)
+    if not m:
+        return 0.0
+    v = float(m.group(1))
+    unit = (m.group(2) or "").upper()
+    if unit == "K":
+        return v * 1e3
+    if unit == "M":
+        return v * 1e6
+    if unit == "B":
+        return v * 1e9
+    return v
+
+
+def clean_internal_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"):
+        env.pop(k, None)
+    path = env.get("PATH", "")
+    prefix = f"{Path.home()}/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+    if "/opt/homebrew/bin" not in path:
+        env["PATH"] = f"{prefix}:{path}" if path else prefix
+    return env
+
+
+def run_cli(args, timeout, *, internal=False):
+    """Retry a failed read once. Invalid responses wait for the normal retry timer."""
+    import subprocess
+    for attempt in range(2):
+        try:
+            proc = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  timeout=timeout, env=clean_internal_env() if internal else None)
+        except subprocess.TimeoutExpired:
+            if attempt:
+                raise ValueError("timeout") from None
+            continue
+        if proc.returncode == 0:
+            return proc.stdout
+    raise ValueError(f"exit {proc.returncode}")
+
+
+def fetch_codex() -> dict:
+    try:
+        files = (Path.home() / ".codex/sessions").glob("*/*/*/*.jsonl")
+        for fpath in heapq.nlargest(15, files, key=os.path.getmtime):
+            try:
+                with open(fpath, "rb") as fh:
+                    fh.seek(0, os.SEEK_END)
+                    size = fh.tell()
+                    fh.seek(max(0, size - 300_000))
+                    lines = fh.read().decode("utf-8", errors="ignore").splitlines()
+            except Exception:
+                continue
+            for line in reversed(lines):
+                if "rate_limits" not in line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                rl = (obj.get("payload") or {}).get("rate_limits") or obj.get("rate_limits")
+                if not isinstance(rl, dict):
+                    continue
+                win_5h = None
+                win_total = None
+                for key in ("primary", "secondary"):
+                    w = rl.get(key)
+                    if not isinstance(w, dict):
+                        continue
+                    used = w.get("used_percent")
+                    if not isinstance(used, (int, float)):
+                        continue
+                    entry = {
+                        "used_pct": round(max(0.0, min(100.0, float(used))), 1),
+                        "reset_ts": w.get("resets_at"),
+                        "window_minutes": w.get("window_minutes") or 0,
+                    }
+                    mins = entry["window_minutes"]
+                    if mins and mins <= 360:
+                        win_5h = entry
+                    else:
+                        win_total = entry
+                if win_5h or win_total:
+                    return {
+                        "ok": True,
+                        "plan": rl.get("plan_type") or "",
+                        "w5h": win_5h,
+                        "wtotal": win_total,
+                    }
+        return {"ok": False, "error": "no local session data"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:60]}
+
+
+def fetch_antigravity(bin_path: str) -> dict:
+    try:
+        payload = json.loads(run_cli([bin_path, "usage", "--json"], 30))
+        raw_groups = payload.get("command", {}).get("data", {}).get("groups", [])
+        groups = []
+        for g in raw_groups:
+            name = g.get("name", "AGY")
+            if "gemini" in name.lower():
+                label = "AGY · Gemini"
+            elif "claude" in name.lower() or "gpt" in name.lower():
+                label = "AGY · Claude/GPT"
+            else:
+                label = f"AGY · {name[:11]}"
+            w5h = None
+            wtotal = None
+            for b in g.get("buckets") or []:
+                rem = b.get("remaining_fraction")
+                if not isinstance(rem, (int, float)):
+                    continue
+                used = round(max(0.0, min(100.0, (1.0 - float(rem)) * 100.0)), 1)
+                entry = {"used_pct": used, "reset_ts": parse_iso_ts(b.get("reset_time"))}
+                if b.get("window") == "5h":
+                    w5h = entry
+                elif b.get("window") == "weekly":
+                    wtotal = entry
+            if w5h or wtotal:
+                groups.append({"label": label, "w5h": w5h, "wtotal": wtotal})
+        if not groups:
+            return {"ok": False, "error": "missing quota windows"}
+        return {"ok": True, "groups": groups}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:60], "groups": []}
