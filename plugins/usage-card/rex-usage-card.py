@@ -140,11 +140,12 @@ def fmt_age(ts: float | None) -> str:
 
 def fmt_pct(pct: float | None, stale: bool = False) -> str:
     if pct is None:
-        return f"{DIM}{'—':>6}{RESET}"
+        return f"{DIM}{'—':>7}{RESET}"
     txt = f"{pct:4.0f}%" if pct >= 99.95 else f"{pct:4.1f}%"
     if stale:
-        return f"{DIM} {txt:>5}{RESET}"
-    return rex_meter.marker(pct) + txt.rjust(5)
+        return f"{DIM}  {txt:>5}{RESET}"
+    # Keep a space between status marker and digits so wide glyphs like ▲ never collide.
+    return f"{rex_meter.marker(pct)} {txt:>5}"
 
 
 def fmt_usd(val: float) -> str:
@@ -250,14 +251,14 @@ def card_frame(data: dict, sync_status: str = "", billing_view: str = "today",
     hairline = f"{DIM}{'─' * w}{RESET}"
     stacked = not compact or w < 34
     reset_w = 5 if compact and w < 54 else 11
-    name_w = min(20, w - 6 - 7 - reset_w - 1)
+    name_w = min(20, w - 7 - 7 - reset_w - 1)
     # Keep percentages aligned even for uncapped periods and rows with dollar totals.
     spend_width = max((vis_len(spend) for _, _, _, _, rows in groups for _, _, spend in rows), default=0)
     period_width = 6 if w >= 48 else 5
     label_width = 8 if stacked else name_w + 1 + period_width
-    room = w - label_width - 7 - reset_w - (0 if compact else spend_width + 1) - 1
+    room = w - label_width - 8 - reset_w - (0 if compact else spend_width + 1) - 1
     bar_width = min(16, room) if room >= 4 else 0
-    used_end = label_width + (bar_width + 1 if bar_width else 0) + 6
+    used_end = label_width + (bar_width + 1 if bar_width else 0) + 7
     if not groups:
         lines.append(sync_status or 'No usage data · run rex-plugin doctor')
     if groups:

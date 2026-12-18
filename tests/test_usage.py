@@ -65,8 +65,8 @@ class UsageTests(unittest.TestCase):
                 data = sample()
                 data['codex']['w5h'] = {'used_pct': 90}
                 rows = usage.render_card(data).splitlines()
-                for value, color in (('!90.0%', usage.rex_meter.RED), ('▲88.0%', usage.rex_meter.AMBER),
-                                     ('11.0%', usage.rex_meter.GREEN)):
+                for value, color in (('! 90.0%', usage.rex_meter.RED), ('▲ 88.0%', usage.rex_meter.AMBER),
+                                     ('  11.0%', usage.rex_meter.GREEN)):
                     row = next(r for r in rows if value in plain(r))
                     self.assertIn(color + '▮', row)
                 data['codex']['stale'] = True
