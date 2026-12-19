@@ -117,37 +117,6 @@ end
 bind_card('u', 'usage_card', 'Usage', 'usage')
 bind_card('i', 'vitals_card', 'Vitals', 'vitals')
 
-if enabled('usage') then
-  rex.action{
-    name='usage_tab', title='Usage · Pin Sidebar Tab',
-    run=function(ctx)
-      check_origin(ctx)
-      local view = assert(rex.session.view{})
-      for _, w in ipairs(view.windows or {}) do
-        for _, layer in ipairs(w.layers or {}) do
-          if layer.kind == 'tiled' then
-            for _, b in ipairs(layer.blocks or {}) do
-              if b.label == 'Usage' then
-                return assert(rex.session.focus_window{window_id=w.window_id})
-              end
-            end
-          end
-        end
-      end
-      local command = ctx.server
-        and {'/bin/sh', '-c', 'exec python3 "$HOME/.config/rex/bin/rex-usage-card.py" --tab'}
-        or {py, bin .. 'rex-usage-card.py', '--tab'}
-      return assert(rex.session.new_window{
-        label='⚡ Usage',
-        layout=rex.layout.block{
-          flavor='com.superlogical.terminal.shell', label='Usage',
-          options={shell='none', command=command},
-        },
-      })
-    end,
-  }
-end
-
 if enabled('lens') then
   rex.action{
     name='rex_lens', title='Lens · Open a reference…',
