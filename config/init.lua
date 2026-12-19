@@ -176,3 +176,8 @@ if enabled('diagram') then
   }
   rex.bind('alt+cmd+g', 'diagram_viewer')
 end
+
+-- Optional unmanaged local/community plugins (e.g. rex-agent-resume, leaf).
+local local_lua = (os.getenv('HOME') or '') .. '/.config/rex/local.lua'
+local lf = io.open(local_lua, 'r')
+if lf then lf:close(); dofile(local_lua) end
