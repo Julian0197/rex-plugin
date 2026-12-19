@@ -30,13 +30,22 @@ def enabled():
     return PROVIDERS.intersection(name for name in configured if isinstance(name, str))
 
 
+def local_usage_config() -> dict:
+    try:
+        data = json.loads(rex_core.CONFIG.with_name("usage.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def available_tasks():
     selected = enabled()
     tasks = {}
     if "codex" in selected and (Path.home() / ".codex/sessions").is_dir():
         tasks["codex"] = fetch_codex
     if "antigravity" in selected:
-        agy = shutil.which(rex_core.binary("agy"))
+        cfg_bin = local_usage_config().get("agy_bin")
+        agy = (shutil.which(cfg_bin) if isinstance(cfg_bin, str) and cfg_bin else None) or shutil.which(rex_core.binary("agy"))
         if agy:
             tasks["antigravity"] = partial(fetch_antigravity, agy)
     return tasks

@@ -239,7 +239,7 @@ def quota_groups(data: dict):
 
 
 def card_frame(data: dict, sync_status: str = "", billing_view: str = "today",
-               details: bool | None = None, scroll: int | None = 0) -> tuple[str, int, bool]:
+               details: bool | None = None, scroll: int | None = 0, tab_mode: bool = False) -> tuple[str, int, bool]:
     cols, height = term_size()
     w = max(1, min(CARD_WIDTH, cols - 2))
     groups = [group for group in quota_groups(data) if group[0] in data]
@@ -303,7 +303,7 @@ def card_frame(data: dict, sync_status: str = "", billing_view: str = "today",
     if w >= 46:
         right = datetime.now(BJT).strftime("%H:%M") + " · " + right
     header = f"{dot(BLUE)} {BOLD}Usage{RESET}" + pad_l(DIM + right + RESET, w - 7)
-    footer = "r refresh   q close"
+    footer = "r refresh   auto-sync   q close tab" if tab_mode else "r refresh   q close"
     if max_scroll:
         footer = f"j/k {offset + 1}/{max_scroll + 1}  " + footer
     page = [header, *lines[offset:offset + capacity], f"{DIM}{footer}{RESET}"]
@@ -311,6 +311,120 @@ def card_frame(data: dict, sync_status: str = "", billing_view: str = "today",
     pad = " " * max(0, (cols - w) // 2)
     frame = "\n" * top + "\n".join(pad + clip(line, w) for line in page[:max(1, height)])
     return "\033[2J\033[H" + frame, max_scroll, show_details
+
+
+def compact_tab_label(data: dict, sync_status: str = "") -> str:
+    """One-line quota summary for a pinned Rex sidebar Tab."""
+    fallback = data.get("updated_at")
+    parts = []
+    max_pct: float | None = None
+    any_stale = False
+
+    def fmt_num(win: dict | None) -> str | None:
+        nonlocal max_pct
+        if not isinstance(win, dict) or win.get("used_pct") is None:
+            return None
+        pct = float(win["used_pct"])
+        max_pct = pct if max_pct is None else max(max_pct, pct)
+        return f"{round(pct)}%"
+
+    codex = data.get("codex") or {}
+    if "codex" in data and codex.get("ok"):
+        if is_stale("codex", codex, fallback):
+            any_stale = True
+        p5, pt = fmt_num(codex.get("w5h")), fmt_num(codex.get("wtotal"))
+        if p5 and pt:
+            parts.append(f"Cdx {p5}/{pt}")
+        elif pt or p5:
+            parts.append(f"Cdx {pt or p5}")
+
+    agy = data.get("antigravity") or {}
+    if "antigravity" in data and agy.get("ok"):
+        if is_stale("antigravity", agy, fallback):
+            any_stale = True
+        groups = agy.get("groups") or []
+        gem = next((g for g in groups if "gemini" in str(g.get("label", "")).lower()), None)
+        cld = next((g for g in groups if "claude" in str(g.get("label", "")).lower()
+                    or "gpt" in str(g.get("label", "")).lower()), None)
+        cld_vals = [float(cld[k]["used_pct"]) for k in ("w5h", "wtotal")
+                    if cld and isinstance(cld.get(k), dict) and cld[k].get("used_pct") is not None]
+        show_cld = any(v >= 0.5 for v in cld_vals)
+        if gem:
+            g5, gt = fmt_num(gem.get("w5h")), fmt_num(gem.get("wtotal"))
+            if show_cld:
+                g_vals = [float(gem[k]["used_pct"]) for k in ("w5h", "wtotal")
+                          if isinstance(gem.get(k), dict) and gem[k].get("used_pct") is not None]
+                if g_vals:
+                    parts.append(f"Gem {round(max(g_vals))}%")
+            elif g5 and gt:
+                parts.append(f"Gem {g5}/{gt}")
+            elif gt or g5:
+                parts.append(f"Gem {gt or g5}")
+        if show_cld:
+            for k in ("w5h", "wtotal"):
+                fmt_num(cld.get(k))
+            parts.append(f"Cld {round(max(cld_vals))}%")
+        elif not gem and groups:
+            g0 = groups[0]
+            g5, gt = fmt_num(g0.get("w5h")), fmt_num(g0.get("wtotal"))
+            if g5 and gt:
+                parts.append(f"AGY {g5}/{gt}")
+            elif gt or g5:
+                parts.append(f"AGY {gt or g5}")
+
+    if not parts:
+        return "⚡ Usage ↻" if sync_status else "⚡ Usage"
+    if any_stale:
+        badge = "⚪"
+    elif max_pct is not None and max_pct >= 90:
+        badge = "🔴"
+    elif max_pct is not None and max_pct >= 80:
+        badge = "🟡"
+    else:
+        badge = "🟢"
+    return f"⚡ {' · '.join(parts)} {badge}"
+
+
+def locate_own_window() -> tuple[str, str] | None:
+    """Resolve (session_id, window_id) containing $REX_BLOCK."""
+    bid = os.environ.get("REX_BLOCK", "")
+    if not bid or not os.environ.get("REX_SERVER"):
+        return None
+    import subprocess
+    rex = rex_core.binary("rex")
+    try:
+        raw = subprocess.check_output([rex, "--autostart=false", "session", "list", "--json"],
+                                      stderr=subprocess.DEVNULL, timeout=3)
+        for sess in json.loads(raw).get("sessions") or []:
+            sid = sess.get("session_id")
+            if not sid:
+                continue
+            view_raw = subprocess.check_output(
+                [rex, "--autostart=false", "session", "inspect", sid, "--json"],
+                stderr=subprocess.DEVNULL, timeout=3,
+            )
+            for win in json.loads(view_raw).get("windows") or []:
+                for layer in win.get("layers") or []:
+                    for blk in layer.get("blocks") or []:
+                        if blk.get("block_id") == bid:
+                            return sid, win.get("window_id")
+    except Exception:
+        pass
+    return None
+
+
+def set_window_label(sid: str, wid: str, label: str) -> bool:
+    import subprocess
+    rex = rex_core.binary("rex")
+    try:
+        payload = json.dumps({"session_id": sid, "window_id": wid, "label": label}, ensure_ascii=False)
+        res = subprocess.run(
+            [rex, "--autostart=false", "api", "call", "session.set_window_label", payload],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
 
 
 def render_card(data: dict, sync_status: str = "", billing_view: str = "today",
@@ -589,7 +703,7 @@ def refresh_streaming(on_update=None, *, force=False) -> dict:
 # Fast Interactive Entry (Frame 1 paints in ~30ms before spawning threads)
 # ---------------------------------------------------------------------------
 
-def run_card() -> int:
+def run_card(tab_mode: bool = False) -> int:
     cached = load_cache() or {}
     stale = bool(due_tasks(cached))
 
@@ -606,7 +720,9 @@ def run_card() -> int:
         sys.stdout.write("\033[?1049h\033[?25l")
         scroll = 0
         details = None
-        first, max_scroll, expanded = card_frame(cached, sync_status="syncing…" if stale else "")
+        first, max_scroll, expanded = card_frame(
+            cached, sync_status="syncing…" if stale else "", tab_mode=tab_mode
+        )
         sys.stdout.write(first)
         sys.stdout.flush()
 
@@ -617,6 +733,29 @@ def run_card() -> int:
         lock = threading.Lock()
         dirty = threading.Event()
         refreshing = threading.Event()
+        tab_loc = [locate_own_window()] if tab_mode else [None]
+        last_tab_label = [""]
+
+        def sync_tab_title(data: dict, status: str = "") -> None:
+            if not tab_mode:
+                return
+            label = compact_tab_label(data, status)
+            if label == last_tab_label[0]:
+                return
+            if not tab_loc[0]:
+                tab_loc[0] = locate_own_window()
+            if not tab_loc[0]:
+                return
+            if set_window_label(tab_loc[0][0], tab_loc[0][1], label):
+                last_tab_label[0] = label
+            else:
+                # Re-locate once if the tab was moved to another session.
+                tab_loc[0] = locate_own_window()
+                if tab_loc[0] and set_window_label(tab_loc[0][0], tab_loc[0][1], label):
+                    last_tab_label[0] = label
+
+        if tab_mode:
+            sync_tab_title(cached, state["sync_status"])
 
         def do_refresh(force=False):
             if refreshing.is_set():
@@ -630,12 +769,14 @@ def run_card() -> int:
                 with lock:
                     state["data"] = dict(updated)
                     state["sync_status"] = f"syncing {done_n}/{total_n}…" if done_n < total_n else ""
+                sync_tab_title(updated, state["sync_status"])
                 dirty.set()
 
             try:
                 updated = refresh_streaming(on_update=on_step, force=force)
                 with lock:
                     state["data"] = updated
+                sync_tab_title(updated, "")
             finally:
                 with lock:
                     state["sync_status"] = ""
@@ -645,19 +786,50 @@ def run_card() -> int:
         if stale:
             threading.Thread(target=do_refresh, daemon=True).start()
 
+        def cache_mtime() -> float:
+            try:
+                return os.path.getmtime(CACHE_FILE)
+            except OSError:
+                return 0.0
+
         last_size = term_size()
+        last_mtime = cache_mtime()
         next_clock = time.monotonic() + 15
+        next_cache_poll = time.monotonic() + 2
+        next_due_poll = time.monotonic() + 60
         while True:
+            now_mono = time.monotonic()
             cur_size = term_size()
-            if cur_size != last_size or time.monotonic() >= next_clock:
+            if cur_size != last_size or now_mono >= next_clock:
                 last_size = cur_size
-                next_clock = time.monotonic() + 15
+                next_clock = now_mono + 15
+                if tab_mode:
+                    with lock:
+                        sync_tab_title(state["data"], state["sync_status"])
                 dirty.set()
+            if tab_mode and now_mono >= next_cache_poll:
+                next_cache_poll = now_mono + 2
+                mt = cache_mtime()
+                if mt != last_mtime:
+                    last_mtime = mt
+                    fresh = load_cache()
+                    if fresh:
+                        with lock:
+                            state["data"] = fresh
+                            cur_status = state["sync_status"]
+                        sync_tab_title(fresh, cur_status)
+                        dirty.set()
+            if tab_mode and now_mono >= next_due_poll:
+                next_due_poll = now_mono + 60
+                with lock:
+                    cur_data = dict(state["data"])
+                if not refreshing.is_set() and due_tasks(cur_data):
+                    threading.Thread(target=do_refresh, daemon=True).start()
             if dirty.is_set():
                 dirty.clear()
                 with lock:
                     frame, max_scroll, expanded = card_frame(
-                        state["data"], state["sync_status"], state["billing_view"], details, scroll
+                        state["data"], state["sync_status"], state["billing_view"], details, scroll, tab_mode=tab_mode
                     )
                     scroll = max_scroll if scroll is None else min(scroll, max_scroll)
                 sys.stdout.write(frame)
@@ -668,7 +840,9 @@ def run_card() -> int:
                 ch = os.read(fd, 1)
                 if ch == b"\x1b":
                     if not select.select([sys.stdin], [], [], 0.025)[0]:
-                        break
+                        if not tab_mode:
+                            break
+                        continue
                     seq = os.read(fd, 1)
                     if seq not in (b"[", b"O"):
                         continue
@@ -677,7 +851,8 @@ def run_card() -> int:
                         if 64 <= seq[-1] <= 126:
                             break
                     ch = {b"[A": b"k", b"[B": b"j", b"OA": b"k", b"OB": b"j"}.get(seq)
-                if ch in (b"q", b"Q", b"\x03", b"\r", b"\n", b""):
+                exit_keys = (b"q", b"Q", b"\x03", b"") if tab_mode else (b"q", b"Q", b"\x03", b"\r", b"\n", b"")
+                if ch in exit_keys:
                     break
                 if ch in (b"j", b"k"):
                     scroll = min(max_scroll, max(0, scroll + (1 if ch == b"j" else -1)))
@@ -706,6 +881,12 @@ def main() -> int:
         return run_card()
 
     arg = sys.argv[1]
+    if arg == "--tab":
+        return run_card(tab_mode=True)
+    if arg == "--tab-label":
+        data = load_cache() or {}
+        print(compact_tab_label(data))
+        return 0
     if arg == "--receive-cache":
         return receive_cache()
     if arg == "--sync-cache":

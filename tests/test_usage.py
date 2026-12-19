@@ -87,6 +87,27 @@ class UsageTests(unittest.TestCase):
         self.assertNotIn('Antigravity', frame)
         self.assertIn('rex-plugin doctor', plain(usage.render_card({})))
 
+    def test_compact_tab_label_formats_and_thresholds(self):
+        now = time.time()
+        data = {
+            'updated_at': now,
+            'codex': {'ok': True, 'w5h': None, 'wtotal': {'used_pct': 42.0}},
+            'antigravity': {'ok': True, 'groups': [
+                {'label': 'AGY · Gemini', 'w5h': {'used_pct': 18.8}, 'wtotal': {'used_pct': 92.0}},
+                {'label': 'AGY · Claude/GPT', 'w5h': {'used_pct': 0.0}, 'wtotal': {'used_pct': 0.0}},
+            ]},
+        }
+        self.assertEqual(usage.compact_tab_label(data), '⚡ Cdx 42% · Gem 19%/92% 🔴')
+        data['antigravity']['groups'][0]['wtotal']['used_pct'] = 84.0
+        self.assertEqual(usage.compact_tab_label(data), '⚡ Cdx 42% · Gem 19%/84% 🟡')
+        data['antigravity']['groups'][0]['wtotal']['used_pct'] = 50.0
+        self.assertEqual(usage.compact_tab_label(data), '⚡ Cdx 42% · Gem 19%/50% 🟢')
+        data['antigravity']['groups'][1]['wtotal']['used_pct'] = 25.0
+        self.assertEqual(usage.compact_tab_label(data), '⚡ Cdx 42% · Gem 50% · Cld 25% 🟢')
+        data['antigravity']['stale'] = True
+        self.assertEqual(usage.compact_tab_label(data), '⚡ Cdx 42% · Gem 50% · Cld 25% ⚪')
+        self.assertEqual(usage.compact_tab_label({}), '⚡ Usage')
+
 
 class RefreshTests(unittest.TestCase):
     def setUp(self):
