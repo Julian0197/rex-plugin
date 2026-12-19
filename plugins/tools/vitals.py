@@ -208,8 +208,10 @@ def _name(name):
     return re.sub(r'[^\w. ()-]', '', str(name or ''), flags=re.ASCII).strip()[:48] or 'Node'
 
 
-def _text(value, limit=40):
-    return re.sub(r'[^\w. ()/@+-]', '', str(value or ''), flags=re.ASCII).strip()[:limit]
+def _text(value, limit=48):
+    cleaned = re.sub(r'\((?:R|TM)\)', '', str(value or ''), flags=re.I)
+    cleaned = re.sub(r'[^\w. ()/@+-]', '', cleaned, flags=re.ASCII)
+    return re.sub(r'\s+', ' ', cleaned).strip()[:limit]
 
 
 def _identity(name):
@@ -380,73 +382,129 @@ class View:
         self.selected = node_id
         return False
 
-    def _detail_lines(self, current, width, now, data):
+    def _detail_lines(self, current, width, height, now, data):
+        DIM, BOLD, RESET = '\033[2m', '\033[1m', '\033[0m'
+        rule = f'{DIM}{"─" * width}{RESET}'
         lines = []
-        meta = [current['name']]
-        cpu_name = current.get('cpu_name') or ''
-        cores = current.get('cpu_cores')
-        if cpu_name:
-            meta.append(f'{cpu_name} ({int(cores)}c)' if cores else cpu_name)
-        elif cores:
-            meta.append(f'{int(cores)}c')
-        os_arch = ' '.join(part for part in (current.get('os'), current.get('arch')) if part)
-        if os_arch:
-            meta.append(os_arch)
+
+        # Row 1: Host name (bold) + concise right-aligned specs (uptime · cores · arch)
+        right_meta = []
         if current.get('uptime') is not None:
-            meta.append('up ' + _duration(current['uptime']))
-        lines.append(f'\033[1m{" · ".join(meta)[:width]}\033[0m')
+            right_meta.append('up ' + _duration(current['uptime']))
+        if current.get('cpu_cores'):
+            right_meta.append(f'{int(current["cpu_cores"])}c')
+        if current.get('arch'):
+            right_meta.append(current['arch'])
+        right_str = ' · '.join(right_meta)
+        host_name = current['name'][:max(1, width - len(right_str) - 2)]
+        gap = max(1, width - len(host_name) - len(right_str))
+        if right_str and len(host_name) + len(right_str) + 2 <= width:
+            lines.append(f'{BOLD}{host_name}{RESET}{" " * gap}{DIM}{right_str}{RESET}')
+        else:
+            lines.append(f'{BOLD}{current["name"][:width]}{RESET}')
 
-        def pair(left, right):
-            if right and len(left) + len(right) + 3 <= width:
-                return [left + right.rjust(width - len(left))]
-            return [left, right] if right else [left]
+        # Row 2: Clean hardware / OS subtitle (dim, never crowding host name)
+        hw_parts = []
+        if current.get('cpu_name'):
+            hw_parts.append(current['cpu_name'])
+        if current.get('os'):
+            os_short = re.sub(r'\s*\([^)]*$', '', current['os']).strip()
+            if os_short:
+                hw_parts.append(os_short)
+        if hw_parts:
+            hw = ' · '.join(hw_parts)
+            if len(hw) > width:
+                hw = hw[:max(1, width - 1)] + '…'
+            lines.append(f'{DIM}{hw}{RESET}')
 
-        cpu_s = f'CPU     {_pct(current.get("cpu"))}'
+        if height >= 16:
+            lines.append('')
+
+        # Segmented meters with bold capacity numbers & clear free/swap/load details
+        bar_w = 12 if width >= 62 else 8 if width >= 48 else 0
+        cached = bool(data.get('cached'))
+
+        def metric_row(label, pct_val, detail, extra=''):
+            head = f'{DIM}{label:<7}{RESET}'
+            meter = _meter(pct_val, bar_w, cached) if bar_w else (
+                f'{rex_meter.marker(pct_val)}{_pct(pct_val).rjust(4)}')
+            meter_plain_len = (bar_w + 6) if bar_w else 5
+            used_w = 7 + meter_plain_len
+            line = head + meter
+            if detail:
+                line += f'   {BOLD}{detail}{RESET}'
+                used_w += 3 + len(detail)
+            if extra and used_w + 2 + len(extra) <= width:
+                line += ' ' * (width - used_w - len(extra)) + f'{DIM}{extra}{RESET}'
+            return line
+
         loads = [current.get(k) for k in ('load', 'load5', 'load15')]
-        if any(v is not None for v in loads):
-            cpu_s += '   Load ' + ' / '.join(f'{v:.2f}' if v is not None else '—' for v in loads)
-        right_parts = []
+        load_str = ('Load ' + ' / '.join(f'{v:.2f}' if v is not None else '—' for v in loads)
+                    if any(v is not None for v in loads) else '')
+        lines.append(metric_row('CPU', current.get('cpu'), '', load_str))
+
+        ram, ram_total = current.get('ram'), current.get('ram_total')
+        mem_pct = _percent(ram, ram_total)
+        mem_detail = f'{_bytes(ram)} / {_bytes(ram_total)}'
+        mem_extra_parts = []
+        if ram is not None and ram_total is not None and ram_total >= ram:
+            mem_extra_parts.append(f'Free {_bytes(ram_total - ram)}')
+        if current.get('swap_total'):
+            mem_extra_parts.append(f'Swap {_bytes(current.get("swap"))}/{_bytes(current.get("swap_total"))}')
+        lines.append(metric_row('Memory', mem_pct, mem_detail, ' · '.join(mem_extra_parts)))
+
+        disk, disk_total = current.get('disk'), current.get('disk_total')
+        disk_pct = _percent(disk, disk_total)
+        disk_detail = f'{_bytes(disk)} / {_bytes(disk_total)}'
+        disk_extra = (f'Free {_bytes(disk_total - disk)}'
+                      if disk is not None and disk_total is not None and disk_total >= disk else '')
+        lines.append(metric_row('Disk', disk_pct, disk_detail, disk_extra))
+
+        net_left = f'↓ {_rate(current.get("net_in"))}   ↑ {_rate(current.get("net_out"))}'
+        net_right = ''
+        if current.get('net_total_down') is not None or current.get('net_total_up') is not None:
+            net_right = f'Total ↓ {_bytes(current.get("net_total_down"))}  ↑ {_bytes(current.get("net_total_up"))}'
+        if net_right and 7 + len(net_left) + 2 + len(net_right) <= width:
+            pad = ' ' * (width - 7 - len(net_left) - len(net_right))
+            lines.append(f'{DIM}{"Net":<7}{RESET}{net_left}{pad}{DIM}{net_right}{RESET}')
+        else:
+            lines.append(f'{DIM}{"Net":<7}{RESET}{net_left}')
+
+        sys_parts = []
         if current.get('process') is not None:
-            right_parts.append(f'Procs {int(current["process"])}')
+            sys_parts.append(f'Procs {int(current["process"])}')
         if current.get('connections') is not None:
             udp = current.get('connections_udp')
-            conn = f'{int(current["connections"])}/{int(udp)}' if udp is not None else str(int(current['connections']))
-            right_parts.append(f'Conn {conn}')
-        lines += pair(cpu_s, ' · '.join(right_parts))
+            conn = f'{int(current["connections"])} TCP / {int(udp)} UDP' if udp is not None else f'{int(current["connections"])} TCP'
+            sys_parts.append(f'Conn {conn}')
+        if sys_parts:
+            lines.append(f'{DIM}{"System":<7}{RESET}{DIM}{" · ".join(sys_parts)[:max(1, width - 7)]}{RESET}')
 
-        mem_pct = _percent(current.get('ram'), current.get('ram_total'))
-        mem_s = f'Memory  {_bytes(current.get("ram"))} / {_bytes(current.get("ram_total"))}'
-        if mem_pct is not None:
-            mem_s += f' ({_pct(mem_pct)})'
-        swap_s = ''
-        if current.get('swap_total'):
-            swap_s = f'Swap {_bytes(current.get("swap"))} / {_bytes(current.get("swap_total"))}'
-        lines += pair(mem_s, swap_s)
-
-        disk_pct = _percent(current.get('disk'), current.get('disk_total'))
-        disk_s = f'Disk    {_bytes(current.get("disk"))} / {_bytes(current.get("disk_total"))}'
-        if disk_pct is not None:
-            disk_s += f' ({_pct(disk_pct)})'
-        net_s = f'↓ {_rate(current.get("net_in"))}  ↑ {_rate(current.get("net_out"))}'
-        lines += pair(disk_s, net_s)
-
-        if current.get('net_total_down') is not None or current.get('net_total_up') is not None:
-            lines.append(f'Traffic ↓ {_bytes(current.get("net_total_down"))}   ↑ {_bytes(current.get("net_total_up"))}')
-
-        lines.append('')
-        lines.append(f'History · Last {self.minutes}m')
+        lines.append(rule)
+        lines.append(f'{DIM}History · Last {self.minutes}m{RESET}')
         if data.get('history_id') != self.selected or data.get('minutes') != self.minutes:
-            lines.append('Loading history…')
+            lines.append(f'{DIM}Loading history…{RESET}')
         elif data.get('history_error') or not data.get('history'):
-            lines.append('History unavailable' if data.get('history_error') else 'No samples in range')
+            msg = 'History unavailable' if data.get('history_error') else 'No samples in range'
+            lines.append(f'{DIM}{msg}{RESET}')
         else:
             samples = data['history']
             for i, label in ((1, 'CPU'), (2, 'Memory')):
                 vals = [row[i] for row in samples if row[i] is not None]
                 average = sum(vals) / len(vals) if vals else None
                 peak = max(vals, default=None)
-                chart = _spark(samples, i, max(1, min(self.minutes, width - 9)), self.minutes * 60, now)
-                lines += [f'{label:<8}{chart}', f'        avg {_pct(average)}   peak {_pct(peak)}']
+                stats = f'avg {_pct(average)}  peak {_pct(peak)}'
+                inline_w = width - 7 - len(stats) - 3
+                if inline_w >= 8:
+                    chart_w = min(max(self.minutes, 20), inline_w)
+                    chart = _spark(samples, i, chart_w, self.minutes * 60, now)
+                    ink = DIM if cached else rex_meter.color(peak)
+                    pad = ' ' * max(2, width - 7 - chart_w - len(stats))
+                    lines.append(f'{DIM}{label:<7}{RESET}{ink}{chart}{RESET}{pad}{DIM}{stats}{RESET}')
+                else:
+                    chart = _spark(samples, i, max(1, min(self.minutes, width - 8)), self.minutes * 60, now)
+                    ink = DIM if cached else rex_meter.color(peak)
+                    lines += [f'{DIM}{label:<7}{RESET}{ink}{chart}{RESET}', f'       {DIM}{stats}{RESET}']
         return lines
 
     def render(self, data, width, height):
@@ -474,11 +532,11 @@ class View:
         rule = '\033[2m' + '─' * width + '\033[0m'
         lines = [f'\033[1m{header[:width]}\033[0m', rule]
         if self.expanded:
-            lines += self._detail_lines(current, width, now, data)
+            lines += self._detail_lines(current, width, height, now, data)
             footer = 'enter/esc back   j/k host   tab range   o Komari   q close'
             if len(footer) > width:
                 footer = 'enter/esc back · tab range · q close'
-            out = [line if '\033' in line else line[:width] for line in lines[:max(0, height - 1)] + [footer]]
+            out = [line if '\033' in line else line[:width] for line in lines[:max(0, height - 1)] + [f'\033[2m{footer}\033[0m']]
             self._footer_row = len(out) - 1
             return out
         else:

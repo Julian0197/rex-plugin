@@ -225,8 +225,8 @@ class VitalsTests(unittest.TestCase):
         self.assertTrue(view.key('\r', data))
         detail = '\n'.join(re.sub(r'\033\[[0-9;]*m', '', line)
                            for line in view.render(vitals.snapshot(**view.request()), 74, 22))
-        for expected in ('Apple M2 Pro (12c)', 'macOS arm64', 'Load 1.50 / 2.00 / 2.50',
-                         'Procs 420', 'Conn 120/30', 'Swap 2.0K / 8.0K', 'Traffic'):
+        for expected in ('Apple M2 Pro', '12c', 'macOS', 'Load 1.50 / 2.00 / 2.50',
+                         'Procs 420', 'Conn 120 TCP / 30 UDP', 'Swap 2.0K/8.0K', 'Total ↓'):
             self.assertIn(expected, detail)
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / 'komari.json'
