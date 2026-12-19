@@ -353,4 +353,12 @@ status(a)
 start(false, true)
 eq(a.label, '手动 Pane')
 eq(win.label, '手动 Tab 🔴')
+-- Antigravity panes update from verified smart-title markers too.
+local agy = pane('eeeeeeee', 'shell', 'antigravity', 'agy --dangerously-skip-permissions')
+local agy_win = {window_id='window:eeeeeeee', label='Window eeeeeeee', layers={{kind='tiled', blocks={agy}}}}
+view.windows[3] = agy_win
+submit(agy, '权限', '配置远端权限')
+start(false, true)
+eq(agy.label, '配置远端权限')
+eq(agy_win.label, '配置远端权限 ⏳')
 print('PASS smart titles, owner, cooldown, new conversation, tab moves, manual labels and invalid markers')

@@ -235,7 +235,7 @@ local function smart_title(sid, bid)
   local id = bid:match('^block:([%x%-]+)$')
   if not smart_enabled or not id or #id > 40 then return end
   for _, rec in ipairs(block_records[bid]) do
-    if rec.owner and rec.owner.pid and (rec.app == 'codex' or rec.app == 'claude-code' or rec.app == 'claude') then
+    if rec.owner and rec.owner.pid and (rec.app == 'codex' or rec.app == 'claude-code' or rec.app == 'claude' or rec.app == 'antigravity') then
       local result = rex.call('block.method', {
         session_id=sid, block_id=bid, method='list_dir',
         args={path='~/.cache/rex-tools/titles-v1/' .. id, files=true, prefix='v1~', limit=2},

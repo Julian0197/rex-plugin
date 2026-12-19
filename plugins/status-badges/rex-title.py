@@ -17,8 +17,17 @@ import unicodedata
 HOME = Path.home()
 ROOT = HOME / '.cache/rex-tools/titles-v1'
 HELPER = HOME / '.local/share/rex-smart-titles/rex-title.py'
-CONFIGS = {'claude': HOME / '.claude/settings.json', 'codex': HOME / '.codex/hooks.json'}
-APPS = {'claude': {'claude', 'claude-code'}, 'codex': {'codex'}}
+CONFIGS = {
+    'claude': HOME / '.claude/settings.json',
+    'codex': HOME / '.codex/hooks.json',
+    'antigravity': HOME / '.gemini/config/hooks.json',
+}
+APPS = {
+    'claude': {'claude', 'claude-code'},
+    'codex': {'codex'},
+    'antigravity': {'antigravity'},
+}
+AGY_HOOK_NAME = 'rex-smart-titles'
 ID = re.compile(r'block:([0-9a-fA-F-]{8,40})')
 TTL = 86400
 COMMAND = 'python3 -I "$HOME/.local/share/rex-smart-titles/rex-title.py"'
@@ -29,7 +38,7 @@ def validate(value, limit):
     if (not 2 <= len(value) <= limit or len(value.encode()) > 96 or not any(c.isalpha() for c in value)
             or any(not (c.isalnum() or c in ' .+#-') for c in value)
             or re.search(r'\d{7}|[a-z0-9-]{22}|sk-|gh[pousr]-|bearer |password |secret |token |api[ -]?key ', value, re.I)
-            or value.lower() in {'shell', 'codex', 'claude', 'claude code', 'title', 'topic'}):
+            or value.lower() in {'shell', 'codex', 'claude', 'claude code', 'antigravity', 'agy', 'title', 'topic'}):
         raise ValueError('Use a short, non-sensitive task name without symbols or identifiers')
     return value
 
@@ -70,16 +79,28 @@ def prune(now):
 def mailbox(args):
     bid = os.getenv('REX_BLOCK', '')
     match = ID.fullmatch(bid)
+    start = args.action == 'hook'
+    is_agy = args.agent == 'antigravity'
     if not match or not os.getenv('REX_SERVER'):
+        if start and is_agy:
+            print('{}')
         return
     now = int(time.time())
-    start = args.action == 'hook'
     if start:
         event = json.loads(sys.stdin.buffer.read(65536))
-        session = event.get('session_id')
-        if (event.get('hook_event_name') != 'SessionStart' or event.get('agent_id')
-                or not isinstance(session, str) or not session):
-            return
+        if is_agy:
+            session = event.get('conversationId')
+            root_id = event.get('rootConversationId')
+            if (event.get('hookEventName') != 'SessionStart'
+                    or (root_id and root_id != session)
+                    or not isinstance(session, str) or not session):
+                print('{}')
+                return
+        else:
+            session = event.get('session_id')
+            if (event.get('hook_event_name') != 'SessionStart' or event.get('agent_id')
+                    or not isinstance(session, str) or not session):
+                return
         key = hashlib.sha256(f'{bid}:{args.agent}:{session}'.encode()).hexdigest()[:16]
     else:
         key = args.key
@@ -116,16 +137,25 @@ def mailbox(args):
                 raise ValueError('Shorten the title')
             current.rename(directory / record)
             return
-    print('Rex pane naming (main agent only): When the first task is clear or the main goal changes, '
-          'summarize the current user goal in their language. If shell tools are permitted, run once '
-          f"`{COMMAND} set {args.agent} {key} 'TITLE' 'TOPIC'`. "
-          'Replace TITLE with a specific short task (8–16 Chinese characters or 2–4 words, max 32 chars), '
-          'TOPIC with a compact tab topic (2–12 chars). Use only letters, digits, spaces or hyphens. '
-          'Never copy commands, prompts, paths, secrets, personal details, emoji or tool output. '
-          'Skip follow-ups on the same goal and subagents. Respect tool restrictions. Never rename the session.')
+    instruction = (
+        'Rex pane naming (main agent only): When the first task is clear or the main goal changes, '
+        'summarize the current user goal in their language. If shell tools are permitted, run once '
+        f"`{COMMAND} set {args.agent} {key} 'TITLE' 'TOPIC'`. "
+        'Replace TITLE with a specific short task (8–16 Chinese characters or 2–4 words, max 32 chars), '
+        'TOPIC with a compact tab topic (2–12 chars). Use only letters, digits, spaces or hyphens. '
+        'Never copy commands, prompts, paths, secrets, personal details, emoji or tool output. '
+        'Skip follow-ups on the same goal and subagents. Respect tool restrictions. Never rename the session.'
+    )
+    if is_agy:
+        print(json.dumps({'injectSteps': [{'systemMessage': {'systemMessage': instruction}}]}, ensure_ascii=False))
+    else:
+        print(instruction)
 
 
 def hook_group(agent):
+    if agent == 'antigravity':
+        command = f'[ -n "$REX_BLOCK" ] && {COMMAND} hook {agent} 2>/dev/null || printf \'{{}}\''
+        return {'SessionStart': [{'type': 'command', 'command': command, 'timeout': 5}]}
     command = f'[ -n "$REX_BLOCK" ] && {COMMAND} hook {agent} 2>/dev/null || true'
     return {'matcher': '^(startup|resume|clear|compact|fork|new|reset)$',
             'hooks': [{'type': 'command', 'command': command, 'timeout': 5}]}
@@ -151,6 +181,34 @@ def configure(install, dry_run):
     # another integration, or write the agent's separate approval state.
     changes = []
     for agent, path in CONFIGS.items():
+        if agent == 'antigravity':
+            if not path.exists():
+                if not install or not path.parent.is_dir() or path.parent.is_symlink():
+                    continue
+                before, data, mode = None, {}, 0o600
+            else:
+                if path.is_symlink():
+                    raise ValueError(f'Please configure the symlink target separately: {path}')
+                before = path.read_bytes()
+                data = json.loads(before)
+                mode = path.stat().st_mode & 0o777
+            if not isinstance(data, dict):
+                raise ValueError(f'Invalid hooks object in {path}')
+            group = hook_group(agent)
+            existing = data.get(AGY_HOOK_NAME)
+            if existing is not None and existing != group:
+                raise ValueError(f'Custom Rex title hook in {path}, preserving it')
+            if install == (existing == group):
+                continue
+            if install:
+                data[AGY_HOOK_NAME] = group
+            else:
+                data.pop(AGY_HOOK_NAME, None)
+            after = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False).encode()
+            if before is None or before.endswith(b'\n'):
+                after += b'\n'
+            changes.append((path, before, after, mode))
+            continue
         if not path.exists():
             continue
         if path.is_symlink():
@@ -174,8 +232,9 @@ def configure(install, dry_run):
         if before.endswith(b'\n'):
             after += b'\n'
         changes.append((path, before, after, path.stat().st_mode & 0o777))
-    if install and not any(path.exists() for path in CONFIGS.values()):
-        raise ValueError('Set up Claude Code or Codex hooks first')
+    if install and not any(path.exists() or (agent == 'antigravity' and path.parent.is_dir())
+                           for agent, path in CONFIGS.items()):
+        raise ValueError('Set up Claude Code, Codex or Antigravity hooks first')
     if HELPER.is_symlink():
         raise ValueError('Unexpected helper symlink')
     before = HELPER.read_bytes() if HELPER.exists() else None

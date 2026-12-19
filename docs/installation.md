@@ -23,7 +23,7 @@ A dry run lists paths without replacing files or reloading Rex. If there are con
 
 ## Smart titles
 
-With `badges` enabled, optionally let Claude Code and Codex [summarize pane and tab names](plugins.md#automatic-task-names). On the Mac, run the following from this checkout.
+With `badges` enabled, optionally let Claude Code, Codex and Antigravity [summarize pane and tab names](plugins.md#automatic-task-names). On the Mac, run the following from this checkout.
 
 ```sh
 python3 -I plugins/status-badges/rex-title.py install --dry-run
@@ -31,7 +31,7 @@ python3 -I plugins/status-badges/rex-title.py install
 launchctl kickstart -k "gui/$(id -u)/local.rex.status-badges"
 ```
 
-The installer copies the helper to `~/.local/share/rex-smart-titles/` and appends a `SessionStart` command to existing `~/.claude/settings.json` and `~/.codex/hooks.json` files. It skips missing files and preserves other hooks. Re-run after updating the helper or setting up another agent. Review the new hook in `/hooks` and trust it in Codex before starting or resuming a conversation. The agent needs `python3` on PATH and `rex` on PATH or in `~/.local/bin`. The hook is inactive outside Rex. Keep Rex's built-in session naming disabled if you want fixed workspace names.
+The installer copies the helper to `~/.local/share/rex-smart-titles/` and registers a `SessionStart` hook in existing `~/.claude/settings.json`, `~/.codex/hooks.json`, and `~/.gemini/config/hooks.json` (or creates `~/.gemini/config/hooks.json` when `~/.gemini/config/` exists). It skips missing agent configs and preserves other hooks. Re-run after updating the helper or setting up another agent. Review the new hook in `/hooks` and trust it in Codex before starting or resuming a conversation. The agent needs `python3` on PATH and `rex` on PATH or in `~/.local/bin`. The hook is inactive outside Rex. Keep Rex's built-in session naming disabled if you want fixed workspace names.
 
 For a trusted remote host, copy only `plugins/status-badges/rex-title.py` to that machine, run `python3 -I rex-title.py install` there and review its hooks. The Mac runs the watcher. Regular `rex-plugin sync` leaves agent settings alone.
 

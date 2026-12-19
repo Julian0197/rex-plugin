@@ -30,9 +30,10 @@ class SmartTitles(unittest.TestCase):
             {'hooks': [{'type': 'command', 'command': 'existing'}]},
             {'matcher': '*', 'hooks': [{'type': 'command', 'command': 'second'}]},
         ]}}
-        for path in self.configs.values():
-            path.parent.mkdir()
-            path.write_text(json.dumps(self.original))
+        self.original_agy = {'other-hook': {'PreInvocation': [{'type': 'command', 'command': 'existing'}]}}
+        for agent, path in self.configs.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(self.original_agy if agent == 'antigravity' else self.original))
             path.chmod(0o600)
 
     def cli(self, *args, check=True):
@@ -40,7 +41,18 @@ class SmartTitles(unittest.TestCase):
                       capture_output=True, check=check, timeout=5)
 
     def start(self, agent, session='one', **extra):
-        command = json.loads(self.configs[agent].read_bytes())['hooks']['SessionStart'][-1]['hooks'][0]['command']
+        saved = json.loads(self.configs[agent].read_bytes())
+        if agent == 'antigravity':
+            command = saved[titles.AGY_HOOK_NAME]['SessionStart'][0]['command']
+            payload = dict(hookEventName='SessionStart', conversationId=session,
+                           rootConversationId=extra.pop('rootConversationId', session),
+                           lastUserInput='NEVER_RECORD_THIS', **extra)
+            out = sp.check_output(['/bin/sh', '-c', command], env=self.env, text=True,
+                                  input=json.dumps(payload), timeout=5)
+            data = json.loads(out)
+            steps = data.get('injectSteps') or []
+            return steps[0]['systemMessage']['systemMessage'] if steps else ''
+        command = saved['hooks']['SessionStart'][-1]['hooks'][0]['command']
         payload = dict(hook_event_name='SessionStart', source='startup', session_id=session,
                        prompt='NEVER_RECORD_THIS', **extra)
         return sp.check_output(['/bin/sh', '-c', command], env=self.env, text=True,
@@ -53,15 +65,20 @@ class SmartTitles(unittest.TestCase):
         self.assertEqual(self.cli('install').stdout, '')
         for agent, path in self.configs.items():
             saved = json.loads(path.read_bytes())
-            self.assertEqual(saved['hooks']['SessionStart'][-1], titles.hook_group(agent))
-            self.assertEqual(saved['hooks']['SessionStart'][:-1], self.original['hooks']['SessionStart'])
+            if agent == 'antigravity':
+                self.assertEqual(saved[titles.AGY_HOOK_NAME], titles.hook_group(agent))
+                self.assertEqual(saved['other-hook'], self.original_agy['other-hook'])
+            else:
+                self.assertEqual(saved['hooks']['SessionStart'][-1], titles.hook_group(agent))
+                self.assertEqual(saved['hooks']['SessionStart'][:-1], self.original['hooks']['SessionStart'])
             saved['later'] = True
             path.write_text(json.dumps(saved))
         self.cli('remove')
         self.cli('remove')
         self.assertFalse(self.helper.exists())
-        for path in self.configs.values():
-            self.assertEqual(json.loads(path.read_bytes()), dict(self.original, later=True))
+        for agent, path in self.configs.items():
+            expected = self.original_agy if agent == 'antigravity' else self.original
+            self.assertEqual(json.loads(path.read_bytes()), dict(expected, later=True))
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_rollback(self):
@@ -79,8 +96,9 @@ class SmartTitles(unittest.TestCase):
     def test_hooks_and_conversation_isolation(self):
         self.cli('install')
         self.assertEqual(self.start('claude', agent_id='child'), '')
+        self.assertEqual(self.start('antigravity', session='child', rootConversationId='parent'), '')
         self.assertFalse(self.root.exists())
-        for agent in ('claude', 'codex'):
+        for agent in ('claude', 'codex', 'antigravity'):
             context = self.start(agent)
             self.assertNotIn('NEVER_RECORD_THIS', context)
             key = re.search(f'set {agent} ([a-f0-9]+)', context)[1]
@@ -104,6 +122,7 @@ class SmartTitles(unittest.TestCase):
         for bid in ('', 'block:../../outside'):
             self.env['REX_BLOCK'] = bid
             self.assertEqual(self.start('codex'), '')
+            self.assertEqual(self.start('antigravity'), '')
         self.cli('remove')
         self.assertFalse(list(self.root.rglob('v1~*')))
 
