@@ -22,6 +22,14 @@ TUNNEL = Path.home() / 'Library/LaunchAgents/local.komari.tunnel.plist'
 _LOCK = threading.Lock()
 
 
+def _validate_url(url):
+    parts = urllib.parse.urlsplit(url)
+    if (not parts.hostname or parts.username is not None or parts.query or parts.fragment
+            or not (parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname == '127.0.0.1'))):
+        raise ValueError('Komari requires HTTPS or a loopback tunnel')
+    return url.rstrip('/')
+
+
 def _settings():
     config = json.loads(CONFIG.read_text()) if CONFIG.is_file() else {}
     url = config.get('url')
@@ -31,14 +39,14 @@ def _settings():
         if host != '127.0.0.1' or not port.isdigit():
             raise ValueError('Expected a loopback Komari tunnel')
         url = f'http://127.0.0.1:{port}'
-    parts = urllib.parse.urlsplit(url)
-    if (not parts.hostname or parts.username is not None or parts.query or parts.fragment
-            or not (parts.scheme == 'https' or (parts.scheme == 'http' and parts.hostname == '127.0.0.1'))):
-        raise ValueError('Komari requires HTTPS or a loopback tunnel')
-    return url.rstrip('/'), config.get('keychain_service'), config.get('account', 'admin')
+    return _validate_url(url), config.get('keychain_service'), config.get('account', 'admin')
 
 
 def dashboard_url():
+    config = json.loads(CONFIG.read_text()) if CONFIG.is_file() else {}
+    custom = config.get('dashboard_url')
+    if isinstance(custom, str) and custom:
+        return _validate_url(custom) + '/'
     return _settings()[0] + '/'
 
 
@@ -68,7 +76,9 @@ class _Client:
         age = time.time() - stamp
         if self.inventory or not 0 <= age < 3600:
             return
-        self.inventory = {n['id']: (n['name'], n['ram_total'], n['disk_total'])
+        self.inventory = {n['id']: (n['name'], n['ram_total'], n['disk_total'],
+                                    n.get('swap_total'), n.get('cpu_cores'),
+                                    n.get('cpu_name', ''), n.get('os', ''), n.get('arch', ''))
                           for n in cached['nodes'] if re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', n['id'])}
         if self.inventory:
             self.inventory_at = stamp
@@ -103,19 +113,27 @@ class _Client:
             rows = raw.values() if isinstance(raw, dict) else raw
             self.inventory = {
                 row['uuid']: (_name(row.get('name')), _number(row.get('mem_total')),
-                              _number(row.get('disk_total')))
+                              _number(row.get('disk_total')), _number(row.get('swap_total')),
+                              _number(row.get('cpu_cores')), _text(row.get('cpu_name'), 40),
+                              _text(row.get('os'), 24), _text(row.get('arch'), 16))
                 for row in rows if not row.get('hidden') and re.fullmatch('[a-zA-Z0-9_-]{1,80}', row.get('uuid', ''))
             }
             self.inventory_at = time.time()
             self.next_inventory = time.monotonic() + 60
         latest = self.rpc('getNodesLatestStatus', uuids=list(self.inventory)) if self.inventory else {}
         nodes = []
-        for uid, (name, ram_total, disk_total) in self.inventory.items():
+        for uid, meta in self.inventory.items():
+            name, ram_total, disk_total, swap_total, cpu_cores, cpu_name, os_name, arch = meta
             status = latest.get(uid) or {}
-            node = {k: _number(status.get(k)) for k in ('cpu', 'ram', 'disk', 'net_in', 'net_out', 'uptime')}
+            node = {k: _number(status.get(k)) for k in (
+                'cpu', 'ram', 'disk', 'swap', 'net_in', 'net_out', 'net_total_down',
+                'net_total_up', 'uptime', 'load', 'load5', 'load15', 'process',
+                'connections', 'connections_udp')}
             node.update(id=uid, name=name, online=status.get('online') is True,
                         time=_timestamp(status.get('time')), ram_total=_number(status.get('ram_total')) or ram_total,
-                        disk_total=_number(status.get('disk_total')) or disk_total)
+                        disk_total=_number(status.get('disk_total')) or disk_total,
+                        swap_total=_number(status.get('swap_total')) or swap_total,
+                        cpu_cores=cpu_cores, cpu_name=cpu_name, os=os_name, arch=arch)
             nodes.append(node)
         return sorted(nodes, key=lambda n: (_order(n['name']), n['name'].lower(), n['id']))
 
@@ -188,6 +206,10 @@ def snapshot(node_id=None, minutes=15, cached=None):
 
 def _name(name):
     return re.sub(r'[^\w. ()-]', '', str(name or ''), flags=re.ASCII).strip()[:48] or 'Node'
+
+
+def _text(value, limit=40):
+    return re.sub(r'[^\w. ()/@+-]', '', str(value or ''), flags=re.ASCII).strip()[:limit]
 
 
 def _identity(name):
@@ -309,6 +331,7 @@ class View:
         self.selected = None
         self.expanded = False
         self.minutes = 15
+        self._row_map = {}
 
     def _index(self, nodes):
         target = next((i for i, n in enumerate(nodes) if n['id'] == self.selected), None)
@@ -327,17 +350,110 @@ class View:
         index = self._index(nodes)
         if key in ('j', 'k'):
             self.selected = nodes[(index + (1 if key == 'j' else -1)) % len(nodes)]['id']
-        elif key == ' ':
+        elif key in (' ', '\r', '\n'):
             self.expanded = not self.expanded
+        elif key == 'l' and not self.expanded:
+            self.expanded = True
+        elif key in ('h', '\x7f', '\x08') and self.expanded:
+            self.expanded = False
         elif key == '\t' and self.expanded:
             self.minutes = 60 if self.minutes == 15 else 15
         else:
             return False
         return self.expanded
 
+    def click(self, line_index, data):
+        nodes = data.get('nodes', [])
+        if not nodes:
+            return False
+        if self.expanded:
+            if line_index <= 1 or line_index >= self._footer_row:
+                self.expanded = False
+                return False
+            return False
+        node_id = self._row_map.get(line_index)
+        if not node_id:
+            return False
+        if node_id == self.selected:
+            self.expanded = True
+            return True
+        self.selected = node_id
+        return False
+
+    def _detail_lines(self, current, width, now, data):
+        lines = []
+        meta = [current['name']]
+        cpu_name = current.get('cpu_name') or ''
+        cores = current.get('cpu_cores')
+        if cpu_name:
+            meta.append(f'{cpu_name} ({int(cores)}c)' if cores else cpu_name)
+        elif cores:
+            meta.append(f'{int(cores)}c')
+        os_arch = ' '.join(part for part in (current.get('os'), current.get('arch')) if part)
+        if os_arch:
+            meta.append(os_arch)
+        if current.get('uptime') is not None:
+            meta.append('up ' + _duration(current['uptime']))
+        lines.append(f'\033[1m{" · ".join(meta)[:width]}\033[0m')
+
+        def pair(left, right):
+            if right and len(left) + len(right) + 3 <= width:
+                return [left + right.rjust(width - len(left))]
+            return [left, right] if right else [left]
+
+        cpu_s = f'CPU     {_pct(current.get("cpu"))}'
+        loads = [current.get(k) for k in ('load', 'load5', 'load15')]
+        if any(v is not None for v in loads):
+            cpu_s += '   Load ' + ' / '.join(f'{v:.2f}' if v is not None else '—' for v in loads)
+        right_parts = []
+        if current.get('process') is not None:
+            right_parts.append(f'Procs {int(current["process"])}')
+        if current.get('connections') is not None:
+            udp = current.get('connections_udp')
+            conn = f'{int(current["connections"])}/{int(udp)}' if udp is not None else str(int(current['connections']))
+            right_parts.append(f'Conn {conn}')
+        lines += pair(cpu_s, ' · '.join(right_parts))
+
+        mem_pct = _percent(current.get('ram'), current.get('ram_total'))
+        mem_s = f'Memory  {_bytes(current.get("ram"))} / {_bytes(current.get("ram_total"))}'
+        if mem_pct is not None:
+            mem_s += f' ({_pct(mem_pct)})'
+        swap_s = ''
+        if current.get('swap_total'):
+            swap_s = f'Swap {_bytes(current.get("swap"))} / {_bytes(current.get("swap_total"))}'
+        lines += pair(mem_s, swap_s)
+
+        disk_pct = _percent(current.get('disk'), current.get('disk_total'))
+        disk_s = f'Disk    {_bytes(current.get("disk"))} / {_bytes(current.get("disk_total"))}'
+        if disk_pct is not None:
+            disk_s += f' ({_pct(disk_pct)})'
+        net_s = f'↓ {_rate(current.get("net_in"))}  ↑ {_rate(current.get("net_out"))}'
+        lines += pair(disk_s, net_s)
+
+        if current.get('net_total_down') is not None or current.get('net_total_up') is not None:
+            lines.append(f'Traffic ↓ {_bytes(current.get("net_total_down"))}   ↑ {_bytes(current.get("net_total_up"))}')
+
+        lines.append('')
+        lines.append(f'History · Last {self.minutes}m')
+        if data.get('history_id') != self.selected or data.get('minutes') != self.minutes:
+            lines.append('Loading history…')
+        elif data.get('history_error') or not data.get('history'):
+            lines.append('History unavailable' if data.get('history_error') else 'No samples in range')
+        else:
+            samples = data['history']
+            for i, label in ((1, 'CPU'), (2, 'Memory')):
+                vals = [row[i] for row in samples if row[i] is not None]
+                average = sum(vals) / len(vals) if vals else None
+                peak = max(vals, default=None)
+                chart = _spark(samples, i, max(1, min(self.minutes, width - 9)), self.minutes * 60, now)
+                lines += [f'{label:<8}{chart}', f'        avg {_pct(average)}   peak {_pct(peak)}']
+        return lines
+
     def render(self, data, width, height):
         now = time.time()
         nodes = data.get('nodes', [])
+        self._row_map = {}
+        self._footer_row = max(0, height - 1)
         if not nodes:
             return ['Vitals', '', 'No Komari samples', '', 'r refresh   o Komari   q close'][:height]
         index = self._index(nodes)
@@ -358,29 +474,25 @@ class View:
         rule = '\033[2m' + '─' * width + '\033[0m'
         lines = [f'\033[1m{header[:width]}\033[0m', rule]
         if self.expanded:
-            lines += [f'{current["name"][:max(1, width-13)]} · Last {self.minutes}m']
-            if data.get('history_id') != self.selected or data.get('minutes') != self.minutes:
-                lines += ['Loading history…']
-            elif data.get('history_error') or not data.get('history'):
-                lines += ['History unavailable' if data.get('history_error') else 'No samples in range']
-            else:
-                samples = data['history']
-                for i, label in ((1, 'CPU'), (2, 'Memory')):
-                    vals = [row[i] for row in samples if row[i] is not None]
-                    average = sum(vals) / len(vals) if vals else None
-                    peak = max(vals, default=None)
-                    # Stored records are typically one per minute. Don't insert false gaps.
-                    chart = _spark(samples, i, max(1, min(self.minutes, width-9)), self.minutes*60, now)
-                    lines += [f'{label:<8}{chart}', f'        avg {_pct(average)}   peak {_pct(peak)}']
-            footer = 'space back   tab range   o Komari   q close'
+            lines += self._detail_lines(current, width, now, data)
+            footer = 'enter/esc back   j/k host   tab range   o Komari   q close'
+            if len(footer) > width:
+                footer = 'enter/esc back · tab range · q close'
+            out = [line if '\033' in line else line[:width] for line in lines[:max(0, height - 1)] + [footer]]
+            self._footer_row = len(out) - 1
+            return out
         else:
-            table = _overview(nodes, index, width, max(1, height - 5), observed, cached)
+            capacity = max(1, height - 5)
+            table = _overview(nodes, index, width, capacity, observed, cached)
+            start = max(0, min(index - capacity // 2, len(nodes) - capacity))
             spaced = height >= 2 * len(nodes) + 8
             for i, row in enumerate(table):
                 if spaced and i > 1:
                     lines.append('')
+                if i >= 1 and start + (i - 1) < len(nodes):
+                    self._row_map[len(lines)] = nodes[start + (i - 1)]['id']
                 lines.append(row)
-            footer = 'j/k select   space history   o Komari   r refresh   q close'
+            footer = 'j/k/click select   enter detail   o Komari   r refresh   q close'
         stale = _state(current, observed)
         lines += [rule]
         if stale:
@@ -398,5 +510,7 @@ class View:
             lines += [title + net.rjust(width - len(title))] if len(title + net) + 3 <= width else [title, net]
             lines += [memory + disk.rjust(width - len(memory))] if len(memory + disk) + 3 <= width else [memory, disk]
         if len(footer) > width:
-            footer = 'space back · tab range · q close' if self.expanded else 'j/k · space history · o · r · q'
-        return [line if '\033' in line else line[:width] for line in lines[:max(0, height-1)] + [footer]]
+            footer = 'j/k · enter detail · o · r · q'
+        out = [line if '\033' in line else line[:width] for line in lines[:max(0, height-1)] + [footer]]
+        self._footer_row = len(out) - 1
+        return out

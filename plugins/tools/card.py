@@ -72,6 +72,7 @@ class Card:
         self.note = ''
         self.help = False
         self.dirty = True
+        self.top = 0
 
     def fetch(self, key, function, *args, **kwargs):
         if key in self.pending:
@@ -121,7 +122,21 @@ class Card:
 
     def key(self, key):
         self.dirty = True
-        if key in ('q', '\x1b', '\x03'):
+        if isinstance(key, list) and len(key) == 3 and key[0] == 'click':
+            _, _, row = key
+            line_index = row - 1 - self.top
+            if self.view.click(line_index, self.data):
+                self.next = time.monotonic() + .12
+            return True
+        if key in ('q', '\x03'):
+            return False
+        if key == '\x1b':
+            if self.help:
+                self.help = False
+                return True
+            if self.view.expanded:
+                self.view.expanded = False
+                return True
             return False
         if key == '?' or self.help:
             self.help = not self.help
@@ -143,7 +158,7 @@ class Card:
     def draw(self, cols, rows):
         width, height = min(80, max(1, cols-2)), max(1, rows-1)
         if self.help:
-            extra = ['Space  overview / history', 'Tab    15m / 1h', 'o      open Komari']
+            extra = ['Enter / Space  host detail & history', 'Click          select / open detail', 'Tab            15m / 1h', 'o              open Komari']
             lines = ['\033[1mShortcuts', *extra, *HELP]
         else:
             note = self.note or ('Unavailable · ' + ', '.join(sorted(self.failed)) if self.failed else '')
@@ -155,6 +170,7 @@ class Card:
                 lines = self.view.render(self.data, width, max(1, height-bool(note)))
             if note:
                 lines.insert(1, '\033[33m' + clean(note))
+        self.top = max(0, (rows - len(lines)) // 2)
         self.dirty = False
         return frame(lines, width, height, cols, rows)
 
@@ -162,9 +178,23 @@ class Card:
 def read_key(fd):
     raw = os.read(fd, 1)
     if raw == b'\x1b' and select.select([fd], [], [], .035)[0]:
-        rest = os.read(fd, 2)
-        return {b'[A':'k', b'[B':'j'}.get(rest, '')
-    return raw.decode('ascii','ignore') if raw else 'q'
+        nxt = os.read(fd, 1)
+        if nxt == b'[' and select.select([fd], [], [], .035)[0]:
+            code = os.read(fd, 1)
+            if code == b'<':
+                seq = b''
+                while len(seq) < 32 and select.select([fd], [], [], .035)[0]:
+                    ch = os.read(fd, 1)
+                    seq += ch
+                    if ch in (b'M', b'm'):
+                        break
+                m = re.fullmatch(rb'(\d+);(\d+);(\d+)([Mm])', seq)
+                if m and m.group(4) == b'M' and int(m.group(1)) == 0:
+                    return ['click', int(m.group(2)), int(m.group(3))]
+                return ''
+            return {b'A': 'k', b'B': 'j', b'C': 'l', b'D': 'h'}.get(code, '')
+        return ''
+    return raw.decode('ascii', 'ignore') if raw else 'q'
 
 
 def preview_frame(raw, cols, rows):
@@ -194,7 +224,7 @@ def terminal(mode, token=None):
     last = None
     try:
         tty.setcbreak(0)
-        os.write(1,b'\033[?1049h\033[?25l')
+        os.write(1, b'\033[?1049h\033[?25l\033[?1000h\033[?1006h')
         if peer:
             preview = os.environ.pop('REX_VITALS_PREVIEW', '') if mode == 'vitals' else ''
             first = preview and preview_frame(preview, *shutil.get_terminal_size())
@@ -232,9 +262,11 @@ def terminal(mode, token=None):
                 os.write(1,output)
             if 0 in ready:
                 key = read_key(0)
+                if not key:
+                    continue
                 if peer:
                     peer.sendall((json.dumps(key)+'\n').encode())
-                    if key in ('q','\x1b','\x03'):
+                    if key in ('q', '\x03'):
                         break
                 elif not card.key(key):
                     break
@@ -244,7 +276,7 @@ def terminal(mode, token=None):
         # Closing the Rex layer directly can disconnect the PTY before cleanup.
         try:
             termios.tcsetattr(0, termios.TCSADRAIN, old)
-            os.write(1,b'\033[?25h\033[?1049l')
+            os.write(1, b'\033[?1006l\033[?1000l\033[?25h\033[?1049l')
         except (termios.error, OSError):
             pass
 
@@ -287,6 +319,8 @@ def serve(mode, origin, sid, token):
                         if isinstance(event,list) and len(event)==2 and all(type(n)==int and 0<n<=8192 for n in event):
                             size = event
                             card.dirty = True
+                        elif isinstance(event,list) and len(event)==3 and event[0]=='click' and all(type(n)==int and 0<n<=8192 for n in event[1:]):
+                            card.key(event)
                         elif isinstance(event,str) and len(event)==1 and not card.key(event):
                             return
         finally:

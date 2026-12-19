@@ -204,6 +204,36 @@ class VitalsTests(unittest.TestCase):
             self.assertEqual(len(data['nodes']), 2)
             self.assertNotIn('PRIVATE', json.dumps(data))
 
+    def test_detail_view_enter_click_and_dashboard_url(self):
+        self.inventory['node2'].update(cpu_name='Apple M2 Pro', cpu_cores=12, os='macOS', arch='arm64', swap_total=8192)
+        self.status['node2'].update(swap=2048, load=1.5, load5=2.0, load15=2.5, process=420,
+                                    connections=120, connections_udp=30, net_in=1024, net_out=2048,
+                                    net_total_down=1048576, net_total_up=2097152, uptime=7200)
+        view = vitals.View('Mac')
+        data = vitals.snapshot()
+        view.render(data, 74, 22)
+        # Click unselected host selects it; clicking again opens detail view.
+        linux_row = next(r for r, nid in view._row_map.items() if nid == 'node1')
+        self.assertFalse(view.click(linux_row, data))
+        self.assertEqual(view.selected, 'node1')
+        self.assertTrue(view.click(linux_row, data))
+        self.assertTrue(view.expanded)
+        # Enter closes detail view, then re-opens on Mac.
+        self.assertFalse(view.key('\r', data))
+        self.assertFalse(view.expanded)
+        view.selected = 'node2'
+        self.assertTrue(view.key('\r', data))
+        detail = '\n'.join(re.sub(r'\033\[[0-9;]*m', '', line)
+                           for line in view.render(vitals.snapshot(**view.request()), 74, 22))
+        for expected in ('Apple M2 Pro (12c)', 'macOS arm64', 'Load 1.50 / 2.00 / 2.50',
+                         'Procs 420', 'Conn 120/30', 'Swap 2.0K / 8.0K', 'Traffic'):
+            self.assertIn(expected, detail)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'komari.json'
+            cfg.write_text(json.dumps({'dashboard_url': 'https://10.37.202.178:25774'}))
+            with patch.object(vitals, 'CONFIG', cfg):
+                self.assertEqual(vitals.dashboard_url(), 'https://10.37.202.178:25774/')
+
 
 if __name__ == '__main__':
     unittest.main()
