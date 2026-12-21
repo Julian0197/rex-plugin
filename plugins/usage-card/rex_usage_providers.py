@@ -107,8 +107,11 @@ def run_cli(args, timeout, *, internal=False):
 def fetch_codex() -> dict:
     try:
         files = (Path.home() / ".codex/sessions").glob("*/*/*/*.jsonl")
+        best = None
+        best_ts = -1.0
         for fpath in heapq.nlargest(15, files, key=os.path.getmtime):
             try:
+                mtime = os.path.getmtime(fpath)
                 with open(fpath, "rb") as fh:
                     fh.seek(0, os.SEEK_END)
                     size = fh.tell()
@@ -146,12 +149,21 @@ def fetch_codex() -> dict:
                     else:
                         win_total = entry
                 if win_5h or win_total:
-                    return {
-                        "ok": True,
-                        "plan": rl.get("plan_type") or "",
-                        "w5h": win_5h,
-                        "wtotal": win_total,
-                    }
+                    obs = parse_iso_ts(obj.get("timestamp"))
+                    if obs is None:
+                        obs = mtime
+                    if obs > best_ts:
+                        best_ts = obs
+                        best = {
+                            "ok": True,
+                            "plan": rl.get("plan_type") or "",
+                            "w5h": win_5h,
+                            "wtotal": win_total,
+                            "observed_at": obs,
+                        }
+                    break
+        if best:
+            return best
         return {"ok": False, "error": "no local session data"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:60]}

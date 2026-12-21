@@ -297,6 +297,34 @@ class RefreshTests(unittest.TestCase):
                 self.assertNotEqual(receive('{"codex":').returncode, 0)
                 self.assertEqual(usage.load_cache(), expected)
 
+    def test_codex_prefers_newest_observed_timestamp_across_files_and_mirrors(self):
+        folder = self.home / '.codex/sessions/2026/12/21'
+        folder.mkdir(parents=True)
+        newer_event = folder / 'newer_event.jsonl'
+        older_touched = folder / 'older_touched.jsonl'
+        newer_event.write_text(json.dumps({
+            'timestamp': '2026-12-21T05:42:00Z',
+            'payload': {'rate_limits': {'plan_type': 'prolite', 'primary': {'window_minutes': 10080, 'used_percent': 18}}},
+        }) + '\n')
+        older_touched.write_text(json.dumps({
+            'timestamp': '2026-12-20T01:17:00Z',
+            'payload': {'rate_limits': {'plan_type': 'pro', 'primary': {'window_minutes': 10080, 'used_percent': 49}}},
+        }) + '\n')
+        # Make older_touched have a newer file mtime than newer_event.
+        os.utime(newer_event, (1000, 1000))
+        os.utime(older_touched, (2000, 2000))
+        res = providers.fetch_codex()
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['wtotal']['used_pct'], 18.0)
+        # A mirrored newer observation must not be clobbered by an older local log.
+        mirrored = {'ok': True, 'mirrored': True, 'observed_at': res['observed_at'] + 3600,
+                    'wtotal': {'used_pct': 22.0}, 'updated_at': time.time() - 900}
+        usage.save_cache({'codex': mirrored, 'updated_at': time.time() - 900})
+        with patch.object(providers, 'available_tasks', return_value={'codex': providers.fetch_codex}), \
+                patch.object(usage, 'maybe_notify_high_usage'), patch.object(usage, 'sync_cache_to_remote_hosts'):
+            updated = usage.refresh_streaming(force=True)
+        self.assertEqual(updated['codex']['wtotal']['used_pct'], 22.0)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -435,7 +435,7 @@ def remote_summary(data: dict) -> dict:
                 if type(block.get(k)) in (int, float) and math.isfinite(block[k])}
 
     def metadata(block):
-        out = numbers(block, "updated_at")
+        out = numbers(block, "updated_at", "observed_at")
         if block.get("stale"):
             out["stale"] = True
         return out
@@ -481,7 +481,23 @@ def receive_cache() -> int:
         with refresh_lock() as acquired:
             if not acquired:
                 return 1
-            save_cache(summary)
+            existing = load_cache() or {}
+            merged = dict(existing)
+            if "updated_at" in summary:
+                merged["updated_at"] = max(existing.get("updated_at") or 0, summary["updated_at"])
+            for key in providers.PROVIDERS:
+                if key not in summary:
+                    continue
+                inc = summary[key]
+                cur = existing.get(key) or {}
+                cur_obs = cur.get("observed_at")
+                inc_obs = inc.get("observed_at")
+                if (cur.get("ok") and not cur.get("mirrored")
+                        and isinstance(cur_obs, (int, float)) and isinstance(inc_obs, (int, float))
+                        and cur_obs > inc_obs):
+                    continue
+                merged[key] = inc
+            save_cache(merged)
     except (AttributeError, OSError, OverflowError, TypeError, ValueError):
         return 1
     return 0
@@ -570,7 +586,13 @@ def refresh_streaming(on_update=None, *, force=False) -> dict:
                 now = time.time()
                 previous = data.get(key) or {}
                 if res.get("ok"):
-                    data[key] = {**res, "updated_at": now}
+                    prev_obs = previous.get("observed_at")
+                    new_obs = res.get("observed_at")
+                    if (previous.get("ok") and isinstance(prev_obs, (int, float))
+                            and isinstance(new_obs, (int, float)) and prev_obs > new_obs):
+                        data[key] = {**previous, "updated_at": now, "stale": False}
+                    else:
+                        data[key] = {**res, "updated_at": now}
                     data["updated_at"] = now
                 else:
                     valid = previous.get("ok")
