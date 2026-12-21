@@ -103,8 +103,19 @@ def tool_modules(plugins):
     return sorted(names)
 
 
+def _tcc_protected(path: Path) -> bool:
+    if sys.platform != 'darwin':
+        return False
+    try:
+        rel = path.resolve().relative_to(HOME.resolve())
+        return bool(rel.parts) and rel.parts[0] in ('Documents', 'Desktop', 'Downloads')
+    except ValueError:
+        return False
+
+
 def plan(opts, rex):
     remote = opts.get('remote', False)
+    copy_files = remote or _tcc_protected(ROOT)
     plugins = set(opts['plugins'])
     files = {CFG + 'init.lua': managed.file(runtime_lua(opts)),
              CFG + 'plugin-runtime.json': managed.file(json.dumps(opts).encode())}
@@ -118,7 +129,7 @@ def plan(opts, rex):
             raise ValueError(f'Missing executable permission on {source}')
         if path.suffix == '.py':
             compile(path.read_bytes(), str(path), 'exec')
-        files[name] = managed.file(path.read_bytes(), 0o700 if executable else 0o600) if remote else {'link': str(path)}
+        files[name] = managed.file(path.read_bytes(), 0o700 if executable else 0o600) if copy_files else {'link': str(path)}
 
     if plugins & {'lens', 'vitals', 'usage', 'badges'}:
         tools = ROOT / 'plugins/tools'
@@ -126,11 +137,11 @@ def plan(opts, rex):
             module = tools / name
             if not module.is_file():
                 raise ValueError(f'Missing module {name}')
-            if remote:
+            if copy_files:
                 add(BIN + 'tools/' + name, module)
             elif module.suffix == '.py':
                 compile(module.read_bytes(), str(module), 'exec')
-        if not remote:
+        if not copy_files:
             add(BIN + 'tools', tools)
     if 'usage' in plugins:
         for name in ('rex-usage-card.py', 'rex_usage_providers.py'):

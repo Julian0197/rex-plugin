@@ -192,3 +192,66 @@ if cmd == 'bootstrap':
         self.run_cmd(self.cli, 'sync', '--uninstall')
         self.assertEqual(original.read_text(), 'remote original')
         self.assertFalse((self.remote/'.local/bin/rex-diagram').exists())
+
+    def test_tcc_protected_checkout_copies_and_upgrades_dir_symlink(self):
+        # Simulate an older symlink-based install under .config/rex/bin/tools
+        tools_link = self.cfg / 'bin/tools'
+        tools_link.parent.mkdir(parents=True, exist_ok=True)
+        tools_link.symlink_to(ROOT / 'plugins/tools')
+        self.run_cmd('./install.sh', '--plugins', 'lens,usage', '--replace')
+        # Reinstall with _tcc_protected returning True (simulating ~/Documents on macOS)
+        # First verify _tcc_protected logic across macOS protected and normal folders.
+        import importlib.util
+        sys.path.insert(0, str(ROOT / 'scripts'))
+        sys.path.insert(0, str(ROOT / 'plugins/tools'))
+        try:
+            spec = importlib.util.spec_from_file_location('rp', ROOT / 'scripts/rex_plugin.py')
+            rp = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(rp)
+        finally:
+            sys.path.remove(str(ROOT / 'scripts'))
+            sys.path.remove(str(ROOT / 'plugins/tools'))
+        orig_home = rp.HOME
+        rp.HOME = Path('/Users/example')
+        orig_platform = sys.platform
+        try:
+            sys.platform = 'darwin'
+            self.assertTrue(rp._tcc_protected(Path('/Users/example/Documents/rex-plugin')))
+            self.assertTrue(rp._tcc_protected(Path('/Users/example/Desktop/rex-plugin')))
+            self.assertTrue(rp._tcc_protected(Path('/Users/example/Downloads/rex-plugin')))
+            self.assertFalse(rp._tcc_protected(Path('/Users/example/Code/rex-plugin')))
+        finally:
+            rp.HOME = orig_home
+            sys.platform = orig_platform
+        # Now run a real upgrade from directory symlink -> copied files via subprocess.
+        driver = self.base / 'upgrade_tcc.py'
+        driver.write_text(f'''import sys, importlib.util
+from pathlib import Path
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+sys.path.insert(0, {str(ROOT / "plugins/tools")!r})
+import rex_plugin
+rex_plugin._tcc_protected = lambda p: True
+sys.argv = ['rex_plugin.py', 'update']
+rex_plugin.main()
+''')
+        # Start from a clean symlinked manifest first
+        self.run_cmd('./uninstall.sh')
+        sym_driver = self.base / 'install_sym.py'
+        sym_driver.write_text(f'''import sys
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+sys.path.insert(0, {str(ROOT / "plugins/tools")!r})
+import rex_plugin
+rex_plugin._tcc_protected = lambda p: False
+sys.argv = ['rex_plugin.py', 'install', '--plugins', 'lens,usage', '--replace']
+rex_plugin.main()
+''')
+        self.run_cmd(sys.executable, str(sym_driver))
+        self.assertTrue((self.cfg / 'bin/tools').is_symlink())
+        self.assertTrue((self.cfg / 'bin/rex-usage-card.py').is_symlink())
+        self.run_cmd(sys.executable, str(driver))
+        self.assertTrue((self.cfg / 'bin/tools').is_dir())
+        self.assertFalse((self.cfg / 'bin/tools').is_symlink())
+        self.assertTrue((self.cfg / 'bin/tools/rex_core.py').is_file())
+        self.assertFalse((self.cfg / 'bin/rex-usage-card.py').is_symlink())
+        self.assertTrue((self.cfg / 'bin/rex-usage-card.py').is_file())
+        self.run_cmd(self.cli, 'doctor')

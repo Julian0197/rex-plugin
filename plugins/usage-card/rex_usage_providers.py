@@ -38,6 +38,77 @@ def local_usage_config() -> dict:
         return {}
 
 
+_LOCAL_EXT_CACHE: tuple[str, float, object] | None = None
+
+
+def _local_extension():
+    """Load optional unmanaged ~/.config/rex/usage_providers.local.py."""
+    global _LOCAL_EXT_CACHE
+    path = rex_core.CONFIG.with_name("usage_providers.local.py")
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        mtime = path.stat().st_mtime
+        key = str(path)
+        if _LOCAL_EXT_CACHE and _LOCAL_EXT_CACHE[0] == key and _LOCAL_EXT_CACHE[1] == mtime:
+            return _LOCAL_EXT_CACHE[2]
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("rex_usage_local_providers", path)
+        if not spec or not spec.loader:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _LOCAL_EXT_CACHE = (key, mtime, mod)
+        return mod
+    except Exception:
+        return None
+
+
+def ttl_map() -> dict[str, int]:
+    merged = dict(TTL)
+    ext = _local_extension()
+    extra = getattr(ext, "TTL", None) if ext else None
+    if isinstance(extra, dict):
+        for k, v in extra.items():
+            if isinstance(k, str) and isinstance(v, (int, float)) and v > 0:
+                merged[k] = int(v)
+    return merged
+
+
+def ttl_for(key: str) -> int:
+    return ttl_map().get(key, 180)
+
+
+def all_enabled() -> set[str]:
+    selected = set(enabled())
+    ext = _local_extension()
+    extra = getattr(ext, "TTL", None) if ext else None
+    if isinstance(extra, dict):
+        selected.update(k for k in extra if isinstance(k, str))
+    return selected
+
+
+def extra_groups(data: dict, helpers: dict):
+    ext = _local_extension()
+    fn = getattr(ext, "quota_groups", None) if ext else None
+    if not callable(fn):
+        return []
+    try:
+        return list(fn(data, helpers) or [])
+    except Exception:
+        return []
+
+
+def extra_alerts(data: dict, check) -> None:
+    ext = _local_extension()
+    fn = getattr(ext, "alerts", None) if ext else None
+    if callable(fn):
+        try:
+            fn(data, check)
+        except Exception:
+            pass
+
+
 def available_tasks():
     selected = enabled()
     tasks = {}
@@ -48,6 +119,20 @@ def available_tasks():
         agy = (shutil.which(cfg_bin) if isinstance(cfg_bin, str) and cfg_bin else None) or shutil.which(rex_core.binary("agy"))
         if agy:
             tasks["antigravity"] = partial(fetch_antigravity, agy)
+    ext = _local_extension()
+    fn = getattr(ext, "available_tasks", None) if ext else None
+    if callable(fn):
+        try:
+            extra = fn({
+                "run_cli": run_cli,
+                "clean_internal_env": clean_internal_env,
+                "parse_iso_ts": parse_iso_ts,
+                "binary": rex_core.binary,
+            }) or {}
+            if isinstance(extra, dict):
+                tasks.update(extra)
+        except Exception:
+            pass
     return tasks
 
 

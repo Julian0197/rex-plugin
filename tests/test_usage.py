@@ -325,6 +325,43 @@ class RefreshTests(unittest.TestCase):
             updated = usage.refresh_streaming(force=True)
         self.assertEqual(updated['codex']['wtotal']['used_pct'], 22.0)
 
+    def test_local_provider_extension_hook_and_remote_isolation(self):
+        ext = self.config.with_name('usage_providers.local.py')
+        ext.write_text('''TTL = {"custom_plan": 120}
+def available_tasks(helpers):
+    return {"custom_plan": lambda: {"ok": True, "label": "Acme", "pct": 88.0, "used": 88.0, "quota": 100.0, "reset_ts": 0}}
+def quota_groups(data, helpers):
+    block = data.get("custom_plan")
+    if not block:
+        return []
+    return [("custom_plan", "Custom Plan", block.get("label", ""), block,
+             [("2w", {"used_pct": block.get("pct"), "reset_ts": block.get("reset_ts")},
+               f"{helpers['fmt_usd'](block['used'])}/{helpers['fmt_usd'](block['quota'])}")])]
+def alerts(data, check):
+    block = data.get("custom_plan") or {}
+    if block.get("ok"):
+        check("custom:2w", "Custom Plan 2w", {"used_pct": block.get("pct"), "reset_ts": 0})
+''')
+        try:
+            with patch.object(usage, 'maybe_notify_high_usage') as notify, \
+                    patch.object(usage, 'sync_cache_to_remote_hosts'), \
+                    patch.object(providers, 'fetch_codex', return_value={'ok': False, 'error': 'none'}):
+                data = usage.refresh_streaming(force=True)
+            self.assertIn('custom_plan', data)
+            self.assertEqual(usage.load_cache()['custom_plan']['pct'], 88.0)
+            rendered = plain(usage.render_card(data))
+            self.assertIn('Custom Plan', rendered)
+            self.assertIn('$88.00/$100', rendered)
+            with patch.object(subprocess, 'run') as run:
+                usage.maybe_notify_high_usage(data)
+                run.assert_called_once()
+                self.assertIn('Custom Plan 2w', json.dumps(run.call_args.args[0], ensure_ascii=False))
+            summary = usage.remote_summary(data)
+            self.assertNotIn('custom_plan', summary)
+        finally:
+            ext.unlink(missing_ok=True)
+            providers._LOCAL_EXT_CACHE = None
+
 
 if __name__ == '__main__':
     unittest.main()

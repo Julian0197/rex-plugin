@@ -54,6 +54,8 @@ def write(path, item):
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         staged = Path(tmp) / 'item'
         if 'link' in item:
+            if path.is_dir() and not path.is_symlink():
+                path.rmdir()
             staged.symlink_to(item['link'])
         else:
             staged.write_bytes(base64.b64decode(item['content'], validate=True))
@@ -115,17 +117,28 @@ def transact(options, files, jobs, bindings, rex, replace, dry_run):
     if PENDING.exists():
         raise ValueError(f'Interrupted transaction. Inspect the private backup at {PENDING} before retrying.')
     old = manifest()
+    replaced_links = {
+        name for name in old['files']
+        if name not in files and any(n.startswith(name + '/') for n in files)
+    }
     records, changes, conflicts = {}, {}, []
     for name in sorted(set(files) | set(old['files'])):
-        path = destination(name)
-        before = current(path)
+        under_replaced = any(name.startswith(prefix + '/') for prefix in replaced_links)
+        if under_replaced:
+            if Path(name).is_absolute() or '..' in Path(name).parts:
+                raise ValueError(f'Unsafe destination {name}')
+            path = HOME / name
+            before = None
+        else:
+            path = destination(name)
+            before = current(path)
         record = old['files'].get(name)
         if record and fingerprint(before) != record['digest']:
             raise ValueError(f'Modified since install. Preserved {path}. Restore the managed version before retrying.')
         if not record and before is not None:
             conflicts.append(str(path))
         original = record['original'] if record else before
-        after = files.get(name, original)
+        after = None if name in replaced_links else files.get(name, original)
         if name in files:
             records[name] = {'original': original, 'digest': fingerprint(after)}
         if before != after:

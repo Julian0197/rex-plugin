@@ -181,7 +181,7 @@ def load_cache() -> dict | None:
         with open(CACHE_FILE, "r", encoding="utf-8") as fh:
             data = json.load(fh)
         if isinstance(data, dict):
-            selected = providers.enabled()
+            selected = providers.all_enabled()
             return {k: v for k, v in data.items() if k == "updated_at" or k in selected}
     except (OSError, ValueError):
         pass
@@ -219,7 +219,8 @@ def clean_label(value: str) -> str:
 def is_stale(key: str, source: dict, fallback: float | None) -> bool:
     stamp = source.get("updated_at", fallback)
     # A mirrored remote host should tolerate a missed 3-minute push from the Mac.
-    ttl = max(600, providers.TTL[key]) if source.get("mirrored") else providers.TTL[key]
+    base_ttl = providers.ttl_for(key)
+    ttl = max(600, base_ttl) if source.get("mirrored") else base_ttl
     return bool(source.get("stale") or not stamp or not 0 <= time.time() - stamp < ttl)
 
 
@@ -236,6 +237,11 @@ def quota_groups(data: dict):
         yield "antigravity", label.replace("AGY · ", "Antigravity · "), "", agy, [
             ("5h", group.get("w5h"), ""), ("7d", group.get("wtotal"), ""),
         ]
+    yield from providers.extra_groups(data, {
+        "fmt_usd": fmt_usd,
+        "next_month_first_ts": next_month_first_ts,
+        "clean_label": clean_label,
+    })
 
 
 def card_frame(data: dict, sync_status: str = "", billing_view: str = "today",
@@ -354,6 +360,8 @@ def maybe_notify_high_usage(data: dict) -> None:
             lbl = g.get("label", "AGY")
             check(f"agy:{lbl}:5h", f"{lbl} 5h", g.get("w5h"))
             check(f"agy:{lbl}:7d", f"{lbl} 7d", g.get("wtotal"))
+
+    providers.extra_alerts(data, check)
 
     if not alerts:
         return
@@ -570,7 +578,7 @@ def refresh_streaming(on_update=None, *, force=False) -> dict:
         if not tasks:
             return data
         # Anchor legacy sources before any one fetch advances the global clock.
-        for key in providers.TTL:
+        for key in providers.ttl_map():
             if block := source_block(data, key):
                 block.setdefault("updated_at", data.get("updated_at"))
 
