@@ -362,3 +362,107 @@ start(false, true)
 eq(agy.label, '配置远端权限')
 eq(agy_win.label, '配置远端权限 ⏳')
 print('PASS smart titles, owner, cooldown, new conversation, tab moves, manual labels and invalid markers')
+
+-- Regression: cross-session tab moves, empty session.view (windows == nil), and renames keeping trailing badge
+do
+  local s1, s2 = "session:move-1", "session:move-2"
+  local mblk = {block_id="block:22222222", label="shell", creator_name="com.superlogical.terminal"}
+  local mwin = {window_id="window:22222222", label="插件", layers={{kind="tiled", blocks={mblk}}}}
+  local sviews = {
+    [s1] = {windows={mwin}, active_window_id=mwin.window_id},
+    [s2] = {windows={}, active_window_id=nil},
+  }
+  local mstate, mupdated = "done", "1970-01-01T00:01:00Z"
+  local mfiles, mevents, mtimers = {}, {}, {}
+  local mcache = '/fake2/.cache/rex-tools/'
+  local return_empty_view = false
+  local function mflush()
+    local q = mtimers
+    mtimers = {}
+    table.sort(q, function(x, y) return x.delay < y.delay end)
+    for _, t in ipairs(q) do if not t.cancelled then t.run() end end
+  end
+  local function mcall(method, arg)
+    if method == "session.list" then
+      return {sessions={{session_id=s1}, {session_id=s2}}}
+    end
+    if method == "session.view" then
+      if return_empty_view and arg.session_id == s2 then return {} end
+      return copy(sviews[arg.session_id])
+    end
+    if method == "session.set_window_label" then
+      for _, sv in pairs(sviews) do
+        for _, w in ipairs(sv.windows or {}) do
+          if w.window_id == arg.window_id then w.label = arg.label end
+        end
+      end
+      return {revision=1}
+    end
+    if method == "block.method" and arg.method == "program_status" then
+      return {records={{state=mstate, app="antigravity", updated_at=mupdated}}}
+    end
+    return {}
+  end
+  local mstub = {
+    args={shared_seen=true, history=false}, call=mcall, json=json,
+    exec=function() return {code=1} end,
+    on=function(name, cb) mevents[name] = cb end,
+    after=function(delay, cb)
+      local t = {delay=delay or 0, run=cb, cancel=function(self) self.cancelled = true end}
+      table.insert(mtimers, t)
+      return t
+    end,
+  }
+  local mfs = {open=function(path, mode)
+    if mode == 'r' and not mfiles[path] then return nil end
+    if mode == 'w' then mfiles[path] = '' end
+    return {read=function() return mfiles[path] end, close=function() return true end,
+            write=function(_, c) mfiles[path] = c return true end}
+  end}
+  local menv = setmetatable({rex=mstub, io=mfs, os={getenv=function() return "/fake2" end,
+    time=function() return 100 end, remove=function(p) mfiles[p]=nil end,
+    rename=function(a, b) mfiles[b], mfiles[a] = mfiles[a], nil return true end}}, {__index=_G})
+  setfenv(assert(loadfile("plugins/status-badges/status-badges.lua")), menv)()
+  mflush()
+  eq(mwin.label, "插件 ✅")
+
+  -- 1. Move badged window from s1 to s2; receipt arriving later must clear the badge.
+  sviews[s1].windows, sviews[s1].active_window_id = {}, nil
+  sviews[s2].windows, sviews[s2].active_window_id = {mwin}, mwin.window_id
+  mevents.window_closed({session_id=s1}, {window_id=mwin.window_id})
+  mevents.window_created({session_id=s2}, {window_id=mwin.window_id})
+  mflush()
+  mfiles[mcache .. 'seen.tsv'] = 'FOCUSED\t' .. s2 .. '\nRECEIPT\t' .. mblk.block_id .. '\t60.000000\n'
+  mflush()
+  eq(mwin.label, "插件")
+
+  -- 2. Empty session.view (windows == nil) on non-fresh apply_window_badge must not throw.
+  mstate, mupdated = "done", "1970-01-01T00:02:00Z"
+  mevents["terminal.program_status_changed"]({session_id=s2, block_id=mblk.block_id}, {state="done"})
+  mflush()
+  mflush()
+  eq(mwin.label, "插件 ✅")
+  return_empty_view = true
+  mfiles[mcache .. 'seen.tsv'] = 'FOCUSED\t' .. s2 .. '\nRECEIPT\t' .. mblk.block_id .. '\t120.000000\n'
+  mflush()
+  return_empty_view = false
+  mfiles[mcache .. 'seen.tsv'] = 'FOCUSED\t' .. s2 .. '\nRECEIPT\t' .. mblk.block_id .. '\t121.000000\n'
+  mflush()
+  eq(mwin.label, "插件")
+
+  -- 3. Renaming a badged tab while keeping the trailing badge strips the badge when idle.
+  mstate, mupdated = "done", "1970-01-01T00:03:00Z"
+  mevents["terminal.program_status_changed"]({session_id=s2, block_id=mblk.block_id}, {state="done"})
+  mflush()
+  mflush()
+  eq(mwin.label, "插件 ✅")
+  mwin.label = "新插件 ✅"
+  mevents.session_view_changed({session_id=s2}, {})
+  mflush()
+  eq(mwin.label, "新插件 ✅")
+  mstate = "idle"
+  mevents["terminal.program_status_changed"]({session_id=s2, block_id=mblk.block_id}, {state="idle"})
+  mflush()
+  eq(mwin.label, "新插件")
+  print("PASS cross-session move, nil session.view windows, and rename keeping trailing badge")
+end

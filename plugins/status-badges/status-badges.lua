@@ -48,6 +48,8 @@ local last_focused_session = nil
 local poll_timer = nil
 local pending_sync = {}      -- [sid] = { timer, changed = { [bid] = true } }
 local pending_done_timers = {} -- [bid] = timer
+local pending_forget_wins = {} -- [wid] = timer
+local pending_forget_blocks = {} -- [bid] = timer
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -134,10 +136,35 @@ local function remember(id, entry)
   save_state()
 end
 
+local function trailing_badge(s)
+  if type(s) ~= "string" then return nil end
+  for _, badge in pairs(BADGES) do
+    local suffix = " " .. badge
+    if #s > #suffix and s:sub(-#suffix) == suffix then
+      return suffix
+    end
+  end
+  return nil
+end
+
 local function original_label(id, label)
   local saved = managed[id]
   if saved and saved.label == label then return saved.original end
-  if saved then remember(id, nil) end
+  if saved then
+    local suffix = trailing_badge(saved.label)
+    if suffix and not trailing_badge(saved.original)
+        and #label > #suffix and label:sub(-#suffix) == suffix then
+      local stripped = label:sub(1, #label - #suffix)
+      remember(id, {
+        label = label,
+        original = stripped,
+        primary = saved.primary,
+        summary = saved.summary,
+      })
+      return stripped
+    end
+    remember(id, nil)
+  end
   return label
 end
 
@@ -438,7 +465,7 @@ local function apply_window_badge(sid, wid, fresh)
   if not fresh then
     local view = rex.call("session.view", {session_id = sid})
     if not view then return end
-    for _, w in ipairs(view.windows) do
+    for _, w in ipairs(view.windows or {}) do
       if w.window_id == wid and w.label ~= win.current_label then return end
     end
   end
@@ -572,6 +599,10 @@ local function sync_session(sid, fetch_statuses, changed)
 
   for _, w in ipairs(view.windows or {}) do
     local wid, raw = w.window_id, w.label or ""
+    if pending_forget_wins[wid] then
+      pending_forget_wins[wid]:cancel()
+      pending_forget_wins[wid] = nil
+    end
     local base = original_label(wid, raw)
     local prev = prev_wins[wid] or managed[wid]
     local win = {current_label = raw, block_ids = {}}
@@ -582,6 +613,10 @@ local function sync_session(sid, fetch_statuses, changed)
     for _, layer in ipairs(w.layers or {}) do
       for _, blk in ipairs(layer.blocks or {}) do
         local bid = blk.block_id
+        if pending_forget_blocks[bid] then
+          pending_forget_blocks[bid]:cancel()
+          pending_forget_blocks[bid] = nil
+        end
         table.insert(win.block_ids, bid)
         block_to_win[bid] = {session_id = sid, window_id = wid}
         local update = changed and changed[bid]
@@ -762,8 +797,30 @@ rex.on("window_created", function(ctx, ev)
   if ctx.session_id then schedule_session_sync(ctx.session_id) end
 end)
 
+local function schedule_forget_window(wid)
+  if not wid or not managed[wid] then return end
+  if pending_forget_wins[wid] then pending_forget_wins[wid]:cancel() end
+  pending_forget_wins[wid] = rex.after(0.5, function()
+    pending_forget_wins[wid] = nil
+    for _, s in pairs(sessions) do
+      if s.windows and s.windows[wid] then return end
+    end
+    if managed[wid] then remember(wid, nil) end
+  end)
+end
+
+local function schedule_forget_block(bid)
+  if not bid or not managed[bid] then return end
+  if pending_forget_blocks[bid] then pending_forget_blocks[bid]:cancel() end
+  pending_forget_blocks[bid] = rex.after(0.5, function()
+    pending_forget_blocks[bid] = nil
+    if block_to_win[bid] then return end
+    if managed[bid] then remember(bid, nil) end
+  end)
+end
+
 rex.on("window_closed", function(ctx, ev)
-  if ev.window_id and managed[ev.window_id] then remember(ev.window_id, nil) end
+  if ev.window_id then schedule_forget_window(ev.window_id) end
   if ctx.session_id then schedule_session_sync(ctx.session_id) end
 end)
 
@@ -773,14 +830,17 @@ end)
 
 rex.on("block_closed", function(ctx, ev)
   if ev.block_id then
-    cancel_title(ev.block_id)
-    remember(ev.block_id, nil)
-    if pending_done_timers[ev.block_id] then
-      pending_done_timers[ev.block_id]:cancel()
-      pending_done_timers[ev.block_id] = nil
+    local bid = ev.block_id
+    if not block_to_win[bid] or block_to_win[bid].session_id == ctx.session_id then
+      cancel_title(bid)
+      if pending_done_timers[bid] then
+        pending_done_timers[bid]:cancel()
+        pending_done_timers[bid] = nil
+      end
+      block_records[bid] = nil
+      block_to_win[bid] = nil
     end
-    block_records[ev.block_id] = nil
-    block_to_win[ev.block_id] = nil
+    schedule_forget_block(bid)
   end
   if ctx.session_id then schedule_session_sync(ctx.session_id) end
 end)
@@ -798,13 +858,14 @@ rex.on("session_destroyed", function(ctx, ev)
   local sid = ev.session_id or ctx.session_id
   if sid then
     if pending_sync[sid] then pending_sync[sid].timer:cancel() pending_sync[sid] = nil end
-    for wid in pairs(sessions[sid] and sessions[sid].windows or {}) do remember(wid, nil) end
+    local old_wins = sessions[sid] and sessions[sid].windows or {}
     sessions[sid] = nil
+    for wid in pairs(old_wins) do schedule_forget_window(wid) end
     for bid, loc in pairs(block_to_win) do
       if loc.session_id == sid then
         cancel_title(bid)
-        remember(bid, nil)
         block_to_win[bid], block_records[bid] = nil, nil
+        schedule_forget_block(bid)
       end
     end
   end
