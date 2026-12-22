@@ -1,0 +1,49 @@
+# Portable Oh-My-Zsh starter template (copy to ~/.zshrc and adjust as needed).
+
+# Homebrew
+[[ -d /opt/homebrew/bin ]] && export PATH="/opt/homebrew/bin:$PATH"
+export HOMEBREW_NO_AUTO_UPDATE=1
+
+# Oh-My-Zsh
+export ZSH="$HOME/.oh-my-zsh"
+plugins=(
+  zsh-completions
+  zsh-autosuggestions
+  fast-syntax-highlighting
+)
+
+autoload -U compinit && compinit
+[[ -r "$ZSH/oh-my-zsh.sh" ]] && source "$ZSH/oh-my-zsh.sh"
+
+# Optional Node / JS / Python toolchains
+[[ -s "/opt/homebrew/opt/nvm/nvm.sh" ]] && source "/opt/homebrew/opt/nvm/nvm.sh"
+
+export PNPM_HOME="$HOME/Library/pnpm"
+case ":$PATH:" in
+  *":$PNPM_HOME:"*) ;;
+  *) [[ -d "$PNPM_HOME" ]] && export PATH="$PNPM_HOME:$PATH" ;;
+esac
+
+export BUN_INSTALL="$HOME/.bun"
+[[ -s "$BUN_INSTALL/_bun" ]] && source "$BUN_INSTALL/_bun"
+[[ -d "$BUN_INSTALL/bin" ]] && export PATH="$BUN_INSTALL/bin:$PATH"
+
+export PYENV_ROOT="$HOME/.pyenv"
+if [[ -d "$PYENV_ROOT/bin" ]]; then
+  export PATH="$PYENV_ROOT/bin:$PATH"
+  eval "$(pyenv init -)"
+fi
+
+export PATH="$HOME/.local/bin:$PATH"
+
+# Editor alias
+[[ -x "/Applications/Cursor.app/Contents/Resources/app/bin/cursor" ]] && \
+  alias cursor="/Applications/Cursor.app/Contents/Resources/app/bin/cursor"
+
+# Optional: skip permission prompts in Claude Code
+# alias claudeb='claude --dangerously-skip-permissions'
+
+# Rex interactive shell integration (starship, eza, fzf, zsh-z, smart Tab, git aliases)
+if [[ -n "${REX_BLOCK:-}" && -r "$HOME/.config/rex/shell.zsh" ]]; then
+  source "$HOME/.config/rex/shell.zsh"
+fi

@@ -56,6 +56,13 @@ Rex for Mac natively stores GUI settings in macOS binary UserDefaults (`com.supe
 - `config/custom-themes.json` — 8 custom Rex palettes (`Kaku Light Soft Graphite`, `Catppuccin Mocha`, etc.)
 - `config/themes/*.ghostty` — Ghostty/Rex theme files
 - `config/shell.zsh` — optional personal Zsh settings. The `codex` alias disables sandboxing and approvals. Only `--profile personal --shell` installs this link.
+- `config/starship.toml` — minimalist single-line Starship prompt (2-level repo truncation, hides `nodejs` and `lua` noise). Install manually with `cp config/starship.toml ~/.config/starship.toml`.
+- `config/zshrc.example` — portable Oh-My-Zsh starter template (`zsh-completions`, `zsh-autosuggestions`, `fast-syntax-highlighting`, optional `nvm`/`pnpm`/`bun`/`pyenv`, and Rex `shell.zsh` integration). Clone the three custom plugins first:
+  ```sh
+  git clone https://github.com/zsh-users/zsh-completions ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-completions
+  git clone https://github.com/zsh-users/zsh-autosuggestions ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-autosuggestions
+  git clone https://github.com/zdharma-continuum/fast-syntax-highlighting ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/fast-syntax-highlighting
+  ```
 - `scripts/sync-mac-settings.py` — Two-way sync (`--export` / `--apply`) without touching machine-specific host lists or notification history
 
 ## 5. Lens (`Shift + Cmd + X`)
