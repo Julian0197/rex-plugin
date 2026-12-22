@@ -23,7 +23,9 @@ import sys
 import tempfile
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
+_here = Path(__file__).resolve().parent
+_tools = _here / 'tools' if (_here / 'tools').is_dir() else _here.parent / 'tools'
+sys.path.insert(0, str(_tools))
 import rex_core
 
 CONFIG = Path.home() / '.config/rex'

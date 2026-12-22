@@ -145,6 +145,25 @@ class BadgeTests(unittest.TestCase):
         with patch.object(subprocess, 'check_output', side_effect=OSError()):
             self.assertNotEqual(reader.main(), 0)
 
+    def test_copied_install_layout_imports_rex_core(self):
+        bin_dir = self.cache / 'copied' / 'bin'
+        tools_dir = bin_dir / 'tools'
+        tools_dir.mkdir(parents=True)
+        copied_supervisor = bin_dir / 'rex-status-badges-supervisor.py'
+        copied_core = tools_dir / 'rex_core.py'
+        copied_supervisor.write_bytes((BADGES / 'rex-status-badges-supervisor.py').read_bytes())
+        copied_core.write_bytes((BADGES.parent / 'tools' / 'rex_core.py').read_bytes())
+        code = (
+            'import importlib.util\n'
+            'from pathlib import Path\n'
+            f'spec = importlib.util.spec_from_file_location("sup", {str(copied_supervisor)!r})\n'
+            'mod = importlib.util.module_from_spec(spec)\n'
+            'spec.loader.exec_module(mod)\n'
+            'print(Path(mod.rex_core.__file__).resolve())\n'
+        )
+        result = subprocess.run([sys.executable, '-I', '-c', code], check=True, capture_output=True, text=True)
+        self.assertEqual(result.stdout.strip(), str(copied_core.resolve()))
+
 
 if __name__ == '__main__':
     unittest.main()
