@@ -115,7 +115,7 @@ end
 start()
 eq(a.label, "修复登录")
 eq(b.label, "手工 CR")
-eq(win.label, "修复登录 ⏳")
+eq(win.label, "⏳ 修复登录")
 local old_reads, old_writes = reads, writes
 sync()
 eq(reads, old_reads)
@@ -169,10 +169,10 @@ eq(b.label, "shell")
 b.title, b.state = "第二项 | repo", "blocked"
 status(b)
 eq(b.label, "第二项")
-eq(win.label, "第二项 🟠")
+eq(win.label, "🟠 第二项")
 b.state = "done"
 status(b)
-eq(win.label, "第二项 ✅")
+eq(win.label, "✅ 第二项")
 win.label = "手输"
 events.active_window_changed({session_id=sid}, {window_id=wid})
 eq(win.label, "手输")
@@ -181,7 +181,7 @@ b.label = "shell"
 sync()
 start()
 eq(b.label, "shell")
-eq(win.label, "手输 ✅")
+eq(win.label, "✅ 手输")
 b.state = "idle"
 status(b)
 eq(win.label, "手输")
@@ -216,7 +216,7 @@ eq(statuses, initial_statuses + 2)
 eq(reads, initial_reads + 1)
 eq(a.label, 'Manual pane')
 eq(b.label, 'Final')
-eq(win.label, 'Manual tab ⏳')
+eq(win.label, '⏳ Manual tab')
 eq(histories, 1)
 local rows = json.decode(files[cache .. 'events-local.json'])
 eq(#rows, 5)
@@ -242,7 +242,7 @@ rows = json.decode(files[cache .. 'events-local.json'])
 eq(#rows, 7)
 eq(rows[6].state, 'error')
 eq(rows[7].state, 'blocked')
-eq(win.label, 'Manual tab 🟠')
+eq(win.label, '🟠 Manual tab')
 -- Focus during the coalescing window must consume the pending completion.
 b.state, b.updated = 'done', '1970-01-01T00:00:10Z'
 queue_status(b, {state='done'})
@@ -265,10 +265,10 @@ eq(execs, old_execs)
 files[cache .. 'seen.tsv'] = 'FOCUSED\tprevious\nRECEIPT\t' .. a.block_id .. '\t1.000000\n'
 b.updated = '1970-01-01T00:00:30Z'
 start(false, true)
-eq(win.label, 'Edited during grace ✅')
+eq(win.label, '✅ Edited during grace')
 files[cache .. 'seen.tsv'] = 'FOCUSED\t' .. sid .. '\n'
 flush()
-eq(win.label, 'Edited during grace ✅')
+eq(win.label, '✅ Edited during grace')
 files[cache .. 'seen.tsv'] = 'FOCUSED\tother\n'
 flush()
 files[cache .. 'seen.tsv'] = 'FOCUSED\t' .. sid .. '\n'
@@ -308,8 +308,8 @@ eq(lookups, 3)
 eq(a.label, '修复登录超时')
 eq(b.label, '支付接口回归测试')
 eq(d.label, 'shell')
-eq(win.label, '登录 · 支付 ⏳')
-eq(other.label, '部署服务 ⏳')
+eq(win.label, '⏳ 登录 · 支付')
+eq(other.label, '⏳ 部署服务')
 old_writes = writes
 sync()
 eq(lookups, 3)
@@ -324,19 +324,19 @@ now = now + 301
 flush()
 flush()
 eq(a.label, '修复支付超时')
-eq(win.label, '支付 ⏳')
+eq(win.label, '⏳ 支付')
 submit(a, '重构', '重构支付模块', 'abcdabcdabcdabcd')
 a.state = 'blocked'
 status(a)
-eq(win.label, '重构 · 支付 🟠')
+eq(win.label, '🟠 重构 · 支付')
 other.layers[1].blocks[2] = table.remove(blocks, 2)
 sync()
-eq(other.label, '部署 · 支付 ⏳')
-eq(win.label, '重构支付模块 🟠')
+eq(other.label, '⏳ 部署 · 支付')
+eq(win.label, '🟠 重构支付模块')
 a.agent_pid, a.pid, a.title, a.state = 555, 555, '原生名称 | repo', 'error'
 status(a)
 eq(a.label, '原生名称')
-eq(win.label, '原生名称 🔴')
+eq(win.label, '🔴 原生名称')
 a.agent_pid, a.pid = 123, 123
 for _, invalid in ipairs({'bad\nname', 'badge ✅', string.rep('长', 33), 'http://example.org'}) do
   submit(a, '无效', invalid)
@@ -352,7 +352,7 @@ submit(a, '新任务', '不覆盖手动名称')
 status(a)
 start(false, true)
 eq(a.label, '手动 Pane')
-eq(win.label, '手动 Tab 🔴')
+eq(win.label, '🔴 手动 Tab')
 -- Antigravity panes update from verified smart-title markers too.
 local agy = pane('eeeeeeee', 'shell', 'antigravity', 'agy --dangerously-skip-permissions')
 local agy_win = {window_id='window:eeeeeeee', label='Window eeeeeeee', layers={{kind='tiled', blocks={agy}}}}
@@ -360,7 +360,7 @@ view.windows[3] = agy_win
 submit(agy, '权限', '配置远端权限')
 start(false, true)
 eq(agy.label, '配置远端权限')
-eq(agy_win.label, '配置远端权限 ⏳')
+eq(agy_win.label, '⏳ 配置远端权限')
 print('PASS smart titles, owner, cooldown, new conversation, tab moves, manual labels and invalid markers')
 
 -- Regression: cross-session tab moves, empty session.view (windows == nil), and renames keeping trailing badge
@@ -424,7 +424,7 @@ do
     rename=function(a, b) mfiles[b], mfiles[a] = mfiles[a], nil return true end}}, {__index=_G})
   setfenv(assert(loadfile("plugins/status-badges/status-badges.lua")), menv)()
   mflush()
-  eq(mwin.label, "插件 ✅")
+  eq(mwin.label, "✅ 插件")
 
   -- 1. Move badged window from s1 to s2; receipt arriving later must clear the badge.
   sviews[s1].windows, sviews[s1].active_window_id = {}, nil
@@ -441,7 +441,7 @@ do
   mevents["terminal.program_status_changed"]({session_id=s2, block_id=mblk.block_id}, {state="done"})
   mflush()
   mflush()
-  eq(mwin.label, "插件 ✅")
+  eq(mwin.label, "✅ 插件")
   return_empty_view = true
   mfiles[mcache .. 'seen.tsv'] = 'FOCUSED\t' .. s2 .. '\nRECEIPT\t' .. mblk.block_id .. '\t120.000000\n'
   mflush()
@@ -450,19 +450,19 @@ do
   mflush()
   eq(mwin.label, "插件")
 
-  -- 3. Renaming a badged tab while keeping the trailing badge strips the badge when idle.
+  -- 3. Renaming a badged tab while keeping the leading badge strips the badge when idle.
   mstate, mupdated = "done", "1970-01-01T00:03:00Z"
   mevents["terminal.program_status_changed"]({session_id=s2, block_id=mblk.block_id}, {state="done"})
   mflush()
   mflush()
-  eq(mwin.label, "插件 ✅")
-  mwin.label = "新插件 ✅"
+  eq(mwin.label, "✅ 插件")
+  mwin.label = "✅ 新插件"
   mevents.session_view_changed({session_id=s2}, {})
   mflush()
-  eq(mwin.label, "新插件 ✅")
+  eq(mwin.label, "✅ 新插件")
   mstate = "idle"
   mevents["terminal.program_status_changed"]({session_id=s2, block_id=mblk.block_id}, {state="idle"})
   mflush()
   eq(mwin.label, "新插件")
-  print("PASS cross-session move, nil session.view windows, and rename keeping trailing badge")
+  print("PASS cross-session move, nil session.view windows, and rename keeping leading badge")
 end

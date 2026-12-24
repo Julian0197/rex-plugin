@@ -3,7 +3,7 @@
 [Setup and trust settings](installation.md) · [Quick start](../README.md)
 
 ## 1. Task Names and Multi-Host Tab Status Badges
-Keeps Rex's native **Host / Workspace** sidebar layout untouched while displaying a live status Emoji at the right edge of every Tab across **This Mac and the selected trusted hosts**:
+Keeps Rex's native **Host / Workspace** sidebar layout untouched while displaying a live status Emoji in front of every Tab label (so long titles never clip it) across **This Mac and the selected trusted hosts**:
 
 | State | Badge | Behavior |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Managed by `rex-status-badges-supervisor.py` under `local.rex.status-badges` Lau
 ### Automatic task names
 
 - By default, unnamed tiled panes follow the Codex or Claude Code terminal title when its process matches the status owner. An unnamed tab follows its first named pane. Agents without a supported title keep their existing names.
-- [Optional smart titles](installation.md#smart-titles) let the current agent summarize the ongoing task. A single task gives the tab its full name. When at least one summary is present, multiple automatic tasks contribute short topics in layout order. For example, `修复登录超时` and `支付接口回归测试` can appear as `登录 · 支付 ⏳`. Duplicate topics collapse, and a count such as `+2` represents remaining topics. Switching focus has no effect. Manual panes and floating cards never contribute a smart topic.
+- [Optional smart titles](installation.md#smart-titles) let the current agent summarize the ongoing task. A single task gives the tab its full name. When at least one summary is present, multiple automatic tasks contribute short topics in layout order. For example, `修复登录超时` and `支付接口回归测试` can appear as `⏳ 登录 · 支付`. Duplicate topics collapse, and a count such as `+2` represents remaining topics. Switching focus has no effect. Manual panes and floating cards never contribute a smart topic.
 - The watcher checks summaries at startup and on status changes, pane creation or name reset. The next status event can be at the end of the turn. Within one conversation the first summary applies immediately on detection, then the latest change waits for the five-minute interval to pass. A new conversation has its own interval. An agent may skip the helper, for example if shell tools are unavailable. Without a valid summary the watcher falls back to the process-checked terminal title. Session names, icons, badge priorities and read receipts are unchanged.
 - Rename a pane or tab to take control of its name. Tabs still receive their status badge. Clear the name to resume automatic naming. Rex reports new shell panes as `shell`, so a preexisting manual label of exactly `shell` is indistinguishable from the default on first install.
 - A `SessionStart` hook gives the agent a local command to run only for a new task or significant goal change. This uses the current conversation and may cost one shell tool call. No separate inference service, terminal capture or transcript reader is involved. The helper verifies that the reporting agent is an ancestor of the command. Each pane has one empty file inside `~/.cache/rex-tools/titles-v1/` on the agent host. Its filename contains the short title, topic, process identity, time and a hashed conversation key. The watcher uses Rex `list_dir` to read only that pane's marker through its existing connection. Markers expire after 24 hours and stale directories are pruned at the next agent start.

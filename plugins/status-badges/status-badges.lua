@@ -1,6 +1,6 @@
 -- Rex Task Names and Tab Status Badges
--- Keeps Rex's native Host/Workspace sidebar tree intact and appends a live
--- status Emoji on the right of each Tab's label:
+-- Keeps Rex's native Host/Workspace sidebar tree intact and prepends a live
+-- status Emoji on the left of each Tab's label (so long titles never clip it):
 --   🔴 error   |   🟠 blocked (needs input/approval)   |   ⏳ working   |   ✅ unread done
 -- When you click into a completed (✅) tab, its ✅ clears immediately.
 --
@@ -136,6 +136,17 @@ local function remember(id, entry)
   save_state()
 end
 
+local function leading_badge(s)
+  if type(s) ~= "string" then return nil end
+  for _, badge in pairs(BADGES) do
+    local prefix = badge .. " "
+    if #s > #prefix and s:sub(1, #prefix) == prefix then
+      return prefix
+    end
+  end
+  return nil
+end
+
 local function trailing_badge(s)
   if type(s) ~= "string" then return nil end
   for _, badge in pairs(BADGES) do
@@ -151,6 +162,18 @@ local function original_label(id, label)
   local saved = managed[id]
   if saved and saved.label == label then return saved.original end
   if saved then
+    local prefix = leading_badge(saved.label)
+    if prefix and not leading_badge(saved.original)
+        and #label > #prefix and label:sub(1, #prefix) == prefix then
+      local stripped = label:sub(#prefix + 1)
+      remember(id, {
+        label = label,
+        original = stripped,
+        primary = saved.primary,
+        summary = saved.summary,
+      })
+      return stripped
+    end
     local suffix = trailing_badge(saved.label)
     if suffix and not trailing_badge(saved.original)
         and #label > #suffix and label:sub(-#suffix) == suffix then
@@ -457,7 +480,7 @@ local function apply_window_badge(sid, wid, fresh)
 
   local base = win.base_label or win.task or (emoji and derive_unnamed_base(sid, win)) or ""
   -- Never truncate a user label to make room for a badge.
-  local target = emoji and #base <= 123 and (base .. " " .. emoji) or base
+  local target = emoji and #base <= 123 and (emoji .. " " .. base) or base
   local expected = target == "" and ("Window " .. wid:sub(-8)) or target
   if win.current_label == expected then return end
 

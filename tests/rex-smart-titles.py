@@ -74,10 +74,10 @@ def main(tmp):
         sid, bid = session['session_id'], session['initial_windows'][0]['block_ids'][0]
         workers.append(sp.Popen(cli + ['do', '--all', '--fail-fast', '--for', '4s', str(BADGES / 'status-badges.lua'),
                                        'shared_seen=true'], env=env, stdin=sp.DEVNULL))
-        expect('优化登录流程', '优化登录流程 🟠')
+        expect('优化登录流程', '🟠 优化登录流程')
         rex('api', 'call', 'session.set_block_label', json.dumps(dict(session_id=sid, block_id=bid, label='Manual')))
         (tmp / 'next').touch()
-        expect('Manual', 'Manual 🔴')
+        expect('Manual', '🔴 Manual')
         sessions = json.loads(rex('api', 'call', 'session.list', '{}'))
         assert sessions['sessions'][0]['label'] == 'fixture'
         assert workers[-1].wait(6) == 0
