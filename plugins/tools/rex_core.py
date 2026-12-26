@@ -26,6 +26,10 @@ def settings():
             isinstance(data.get(key), list) and all(isinstance(v, str) and v for v in data[key])
             for key in ('trusted_hosts', 'usage_hosts')):
         raise ValueError('Invalid plugin-runtime.json. Run rex-plugin doctor.')
+    if 'skip_badge_hosts' in data and not (
+            isinstance(data['skip_badge_hosts'], list)
+            and all(isinstance(v, str) and v for v in data['skip_badge_hosts'])):
+        raise ValueError('Invalid plugin-runtime.json. Run rex-plugin doctor.')
     return data
 
 

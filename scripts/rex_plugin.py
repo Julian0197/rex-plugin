@@ -49,11 +49,14 @@ def options_for(args, old):
             opts['plugins'] = list(PLUGINS) if profile == 'personal' else ['lens']
         if args.providers is not None:
             opts['providers'] = args.providers.split(',') if args.providers else []
-        for name in ('trusted_hosts', 'usage_hosts'):
+        for name in ('trusted_hosts', 'usage_hosts', 'skip_badge_hosts'):
             values = getattr(args, name)
             if values is not None:
                 opts[name] = list(dict.fromkeys(filter(None, values)))
-            opts.setdefault(name, [])
+            if name != 'skip_badge_hosts':
+                opts.setdefault(name, [])
+            elif not opts.get(name):
+                opts.pop(name, None)
         opts['refresh_seconds'] = args.refresh_seconds or opts.get('refresh_seconds', 5)
         if args.shell is not None:
             opts['shell'] = args.shell
@@ -71,6 +74,8 @@ def options_for(args, old):
         raise ValueError(f'Choose providers from {PROVIDERS}')
     if not set(opts['usage_hosts']).issubset(opts['trusted_hosts']):
         raise ValueError('Each --usage-host must also be selected with --trust-host')
+    if not set(opts.get('skip_badge_hosts', [])).issubset(opts['trusted_hosts']):
+        raise ValueError('Each --skip-badge-host must also be selected with --trust-host')
     if opts.get('shell') and opts['profile'] != 'personal':
         raise ValueError('Personal shell requires --profile personal. Use --no-shell to remove it.')
     return opts
@@ -262,6 +267,7 @@ def main():
             sub.add_argument('--refresh-seconds', type=int, choices=range(2, 61), metavar='2..60')
             sub.add_argument('--trust-host', action='append', dest='trusted_hosts', metavar='LABEL')
             sub.add_argument('--usage-host', action='append', dest='usage_hosts', metavar='LABEL')
+            sub.add_argument('--skip-badge-host', action='append', dest='skip_badge_hosts', metavar='LABEL')
             sub.add_argument('--shell', action=argparse.BooleanOptionalAction, help='personal shell with full-access Codex alias')
         if cmd in ('enable', 'disable'):
             sub.add_argument('names', choices=list(PLUGINS), nargs='+')
@@ -273,7 +279,7 @@ def main():
     if args.command == 'list':
         for name, actions in PLUGINS.items():
             print('on ' if name in old.get('plugins', []) else 'off', name, *actions.values())
-        for key in ('profile', 'trusted_hosts', 'usage_hosts', 'providers', 'refresh_seconds'):
+        for key in ('profile', 'trusted_hosts', 'usage_hosts', 'skip_badge_hosts', 'providers', 'refresh_seconds'):
             if key in old:
                 print(key, old[key])
         return

@@ -66,6 +66,7 @@ def discover_hosts() -> list[tuple[str, str | None]]:
     try:
         settings = rex_core.settings()
         allowed = settings['trusted_hosts'] if settings is not None else None
+        skipped = set(settings.get('skip_badge_hosts') or []) if settings is not None else set()
         if allowed == []:
             return targets
         out = subprocess.check_output(
@@ -83,7 +84,7 @@ def discover_hosts() -> list[tuple[str, str | None]]:
                 while slug in used:
                     slug += '_'
             used.add(slug)
-            if allowed is None or label in allowed:
+            if (allowed is None or label in allowed) and label not in skipped:
                 targets.append((slug, label))
         for slug, label in targets[1:]:
             old = legacy_slug(label)

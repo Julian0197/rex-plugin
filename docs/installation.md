@@ -72,7 +72,7 @@ Run remote deployment from the Mac. `sync` with no `--host` targets all selected
 
 `--replace` on sync authorizes remote backup and replacement. The archive excludes personal shell and themes, user caches, Komari configuration and credentials. The remote host receives no list of the Mac's other trusted machines. Use `--usage-host 'Remote'` on the Mac installation to mirror quota percentages and resets to that trusted host after a refresh. Account identities, agent breakdowns and error strings are excluded. To send an existing summary now to **all** opted-in hosts, run `~/.config/rex/bin/rex-usage-card.py --sync-cache`. Check the receiving card for freshness. Previous v1 mirrors are not erased by changing permissions.
 
-Each supplied trust or usage list replaces that entire list. To return to local-only operation, remove remote installations first if desired, then use `./install.sh --trust-host '' --usage-host ''`. Close open remote cards and review existing preview forwards when revoking trust.
+Each supplied trust or usage list replaces that entire list. To keep a trusted remote Mac in `trusted_hosts` / `usage_hosts` while letting that Mac run its own local `badges` watcher, pass `--skip-badge-host 'Remote Mac'` (pass `--skip-badge-host ''` to clear). To return to local-only operation, remove remote installations first if desired, then use `./install.sh --trust-host '' --usage-host ''`. Close open remote cards and review existing preview forwards when revoking trust.
 
 ## Restore
 

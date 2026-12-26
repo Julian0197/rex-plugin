@@ -147,6 +147,15 @@ local function leading_badge(s)
   return nil
 end
 
+local function strip_leading_badges(s)
+  if type(s) ~= "string" then return s end
+  while true do
+    local prefix = leading_badge(s)
+    if not prefix then return s end
+    s = s:sub(#prefix + 1)
+  end
+end
+
 local function trailing_badge(s)
   if type(s) ~= "string" then return nil end
   for _, badge in pairs(BADGES) do
@@ -162,10 +171,9 @@ local function original_label(id, label)
   local saved = managed[id]
   if saved and saved.label == label then return saved.original end
   if saved then
-    local prefix = leading_badge(saved.label)
-    if prefix and not leading_badge(saved.original)
-        and #label > #prefix and label:sub(1, #prefix) == prefix then
-      local stripped = label:sub(#prefix + 1)
+    if leading_badge(saved.label) and not leading_badge(saved.original)
+        and leading_badge(label) then
+      local stripped = strip_leading_badges(label)
       remember(id, {
         label = label,
         original = stripped,
@@ -479,10 +487,19 @@ local function apply_window_badge(sid, wid, fresh)
   local emoji = state and BADGES[state] or nil
 
   local base = win.base_label or win.task or (emoji and derive_unnamed_base(sid, win)) or ""
+  local clean_base = emoji and strip_leading_badges(base) or base
   -- Never truncate a user label to make room for a badge.
-  local target = emoji and #base <= 123 and (emoji .. " " .. base) or base
+  local target = emoji and #clean_base <= 123 and (emoji .. " " .. clean_base) or clean_base
   local expected = target == "" and ("Window " .. wid:sub(-8)) or target
-  if win.current_label == expected then return end
+  local original = win.base_label and (emoji and strip_leading_badges(win.base_label) or win.base_label) or ""
+  if win.current_label == expected then
+    if emoji and clean_base ~= base and target ~= original then
+      remember(wid, {
+        label = target, original = original, primary = win.primary,
+      })
+    end
+    return
+  end
 
   -- Read receipts and delayed done timers can race a manual tab rename.
   if not fresh then
@@ -498,7 +515,6 @@ local function apply_window_badge(sid, wid, fresh)
   })
   if result then
     win.current_label = expected
-    local original = win.base_label or ""
     remember(wid, target ~= original and {
       label = target, original = original, primary = win.primary,
     } or nil)

@@ -60,6 +60,26 @@ class BadgeTests(unittest.TestCase):
             self.assertEqual(supervisor.discover_hosts(), [('local', None)])
             run.assert_not_called()
 
+    def test_skip_badge_hosts_preserves_slugs_and_local(self):
+        labels = ['Home Mini', 'CN Devbox', 'a_b', 'A B']
+        response = json.dumps({'hosts': [{'host': {'label': item}} for item in labels]})
+        settings_with_skip = {
+            'trusted_hosts': ['Home Mini', 'CN Devbox', 'a_b', 'A B'],
+            'skip_badge_hosts': ['Home Mini', 'A B'],
+        }
+        settings_without_skip = {
+            'trusted_hosts': ['Home Mini', 'CN Devbox', 'a_b', 'A B'],
+        }
+        with patch.object(subprocess, 'check_output', return_value=response):
+            with patch.object(supervisor.rex_core, 'settings', return_value=settings_without_skip):
+                full = {name: slug for slug, name in supervisor.discover_hosts()}
+            with patch.object(supervisor.rex_core, 'settings', return_value=settings_with_skip):
+                filtered = {name: slug for slug, name in supervisor.discover_hosts()}
+        self.assertEqual(set(filtered), {None, 'CN Devbox', 'a_b'})
+        self.assertEqual(filtered[None], 'local')
+        self.assertEqual(filtered['CN Devbox'], full['CN Devbox'])
+        self.assertEqual(filtered['a_b'], full['a_b'])
+
     def test_unicode_and_collisions_are_safe_and_stable(self):
         labels = ['上海', '北京', 'CN 上海', 'CN 北京', 'cn', 'A B', 'a_b', 'local', 'x' * 300]
         result = self.discover(labels, None)

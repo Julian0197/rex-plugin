@@ -466,3 +466,128 @@ do
   eq(mwin.label, "新插件")
   print("PASS cross-session move, nil session.view windows, and rename keeping leading badge")
 end
+
+-- Regression: leading badges never stack across concurrent watchers or missing state files
+do
+  local function run_case(fn)
+    local sid2 = "session:stack"
+    local blk = {block_id="block:33333333", label="shell", creator_name="com.superlogical.terminal"}
+    local swin = {window_id="window:33333333", label="终端", layers={{kind="tiled", blocks={blk}}}}
+    local sview = {windows={swin}, active_window_id=swin.window_id}
+    local state, updated = "working", "1970-01-01T00:01:00Z"
+    local sfiles, sevents, stimers = {}, {}, {}
+    local swrites = 0
+    local function sflush()
+      local q = stimers
+      stimers = {}
+      table.sort(q, function(x, y) return x.delay < y.delay end)
+      for _, t in ipairs(q) do if not t.cancelled then t.run() end end
+    end
+    local function scall(method, arg)
+      if method == "session.list" then return {sessions={{session_id=sid2}}} end
+      if method == "session.view" then return copy(sview) end
+      if method == "session.set_window_label" then
+        swin.label = arg.label
+        swrites = swrites + 1
+        return {revision=swrites}
+      end
+      if method == "block.method" and arg.method == "program_status" then
+        return {records={{state=state, app="antigravity", updated_at=updated}}}
+      end
+      return {}
+    end
+    local function boot()
+      sevents, stimers = {}, {}
+      local sstub = {
+        args={shared_seen=true, history=false}, call=scall, json=json,
+        exec=function() return {code=1} end,
+        on=function(name, cb) sevents[name] = cb end,
+        after=function(delay, cb)
+          local t = {delay=delay or 0, run=cb, cancel=function(self) self.cancelled = true end}
+          table.insert(stimers, t)
+          return t
+        end,
+      }
+      local sfs = {open=function(path, mode)
+        if mode == 'r' and not sfiles[path] then return nil end
+        if mode == 'w' then sfiles[path] = '' end
+        return {read=function() return sfiles[path] end, close=function() return true end,
+                write=function(_, c) sfiles[path] = c return true end}
+      end}
+      local senv = setmetatable({rex=sstub, io=sfs, os={getenv=function() return "/fake3" end,
+        time=function() return 100 end, remove=function(p) sfiles[p]=nil end,
+        rename=function(a, b) sfiles[b], sfiles[a] = sfiles[a], nil return true end}}, {__index=_G})
+      setfenv(assert(loadfile("plugins/status-badges/status-badges.lua")), senv)()
+      sflush()
+    end
+    local function set_state(new_state, new_updated)
+      state = new_state
+      if new_updated then updated = new_updated end
+      sevents["terminal.program_status_changed"]({session_id=sid2, block_id=blk.block_id}, {state=new_state})
+      sflush()
+    end
+    local function sync_view()
+      sevents.session_view_changed({session_id=sid2}, {})
+      sflush()
+    end
+    fn({
+      win = swin, boot = boot, set_state = set_state, sync_view = sync_view,
+      get_writes = function() return swrites end,
+      set_state_var = function(s, u) state = s; if u then updated = u end end,
+    })
+  end
+
+  -- 1. Fresh watcher seeing "⏳ 终端" while working adopts original "终端" and clears on idle.
+  run_case(function(c)
+    c.win.label = "⏳ 终端"
+    c.set_state_var("working")
+    c.boot()
+    eq(c.win.label, "⏳ 终端")
+    c.set_state("idle")
+    eq(c.win.label, "终端")
+  end)
+
+  -- 2. Fresh watcher seeing "⏳ 终端" while done replaces cleanly with "✅ 终端".
+  run_case(function(c)
+    c.win.label = "⏳ 终端"
+    c.set_state_var("done", "1970-01-01T00:02:00Z")
+    c.boot()
+    eq(c.win.label, "✅ 终端")
+  end)
+
+  -- 3. Polluted >123-byte stacked label collapses in one write to "✅ 终端" and restores "终端" on idle.
+  run_case(function(c)
+    local polluted = string.rep("✅ ", 29) .. "⏳ 终端"
+    assert(#polluted == 126, "expected 126 bytes, got " .. #polluted)
+    c.win.label = polluted
+    c.set_state_var("done", "1970-01-01T00:03:00Z")
+    c.boot()
+    eq(c.win.label, "✅ 终端")
+    eq(c.get_writes(), 1)
+    c.set_state("idle")
+    eq(c.win.label, "终端")
+  end)
+
+  -- 4. Active managed window rewritten externally to "✅ 终端" preserves "终端" without stacking.
+  run_case(function(c)
+    c.set_state_var("working")
+    c.boot()
+    eq(c.win.label, "⏳ 终端")
+    c.win.label = "✅ 终端"
+    c.sync_view()
+    eq(c.win.label, "⏳ 终端")
+    c.set_state("idle")
+    eq(c.win.label, "终端")
+  end)
+
+  -- 5. Idle manual window with leading badge and empty managed state stays untouched.
+  run_case(function(c)
+    c.win.label = "✅ 手动"
+    c.set_state_var("idle")
+    c.boot()
+    eq(c.win.label, "✅ 手动")
+    eq(c.get_writes(), 0)
+  end)
+
+  print("PASS non-stacking leading badges and self-healing polluted labels")
+end

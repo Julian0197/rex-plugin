@@ -169,6 +169,26 @@ if cmd == 'bootstrap':
         self.run_cmd(self.cli, 'sync', fails=True)
         self.assertFalse((self.home/'ssh-called').exists())
 
+    def test_skip_badge_host_option_and_validation(self):
+        self.run_cmd('./install.sh', '--skip-badge-host', 'unknown', fails=True)
+        self.run_cmd('./install.sh', '--trust-host', '北京', '--skip-badge-host', '北京')
+        conf = self.cfg / 'plugin-runtime.json'
+        self.assertEqual(json.loads(conf.read_text())['skip_badge_hosts'], ['北京'])
+        listed = self.run_cmd(self.cli, 'list')
+        self.assertIn("skip_badge_hosts ['北京']", listed)
+        self.run_cmd('./install.sh', '--trust-host', '北京', '--skip-badge-host', '')
+        self.assertNotIn('skip_badge_hosts', json.loads(conf.read_text()))
+
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('rc', ROOT / 'plugins/tools/rex_core.py')
+        rc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rc)
+        rc.CONFIG = conf
+        for bad in ('北京', [''], [123]):
+            conf.write_text(json.dumps({'trusted_hosts': ['北京'], 'usage_hosts': [], 'skip_badge_hosts': bad}))
+            with self.assertRaises(ValueError):
+                rc.settings()
+
     def test_remote_transaction_without_data_transfer(self):
         original = self.remote / '.config/rex/init.lua'
         original.parent.mkdir(parents=True)
