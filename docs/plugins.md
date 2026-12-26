@@ -46,6 +46,8 @@ Centered, theme-native floating card triggered via **`Shift + Cmd + U`** (single
 - `Option + Cmd + R` — Enter `resize` mode (`h/j/k/l` resize by 5%, `=` balance splits, `Enter` / `Esc` exit)
 - `Shift + Cmd + M` — Move pane into another tab
 - `Shift + Option + Cmd + T` — Move pane to a new tab
+- `Shift + Cmd + F` — Focus sidebar Tab Filter
+- `Shift + Option + Cmd + C` — Collapse other sessions
 - `Shift + Cmd + U` — Toggle Usage & Billing floating card
 - `Option + Cmd + G` — Toggle Diagram floating viewer (clipboard D2/Mermaid or last rendered diagram)
 
