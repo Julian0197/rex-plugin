@@ -33,6 +33,7 @@ PLUGINS = {
                'pane.focus.up': 'alt+cmd+k', 'pane.focus.right': 'alt+cmd+l',
                'pane.move_to_tab': 'shift+cmd+m', 'pane.move_to_new_tab': 'alt+shift+cmd+t',
                'client.sidebar.filter.focus': 'shift+cmd+f', 'session.collapse_others': 'alt+shift+cmd+c',
+               'star_tab': 'shift+cmd+s', 'jump_pane': 'shift+cmd+j',
                'client.mode.enter': 'alt+cmd+r', 'client.appearance.switch_mode': 'shift+cmd+l'},
 }
 JOBS = {'usage': 'local.rex.usage-cache', 'badges': 'local.rex.status-badges'}
@@ -100,6 +101,8 @@ def runtime_lua(opts):
 def tool_modules(plugins):
     """Keep the installer checks and remote payload on one explicit allowlist."""
     names = {'rex_core.py'}
+    if 'keymap' in plugins:
+        names.add('jump.py')
     if 'usage' in plugins:
         names.add('rex_meter.py')
     if 'lens' in plugins:
@@ -137,7 +140,7 @@ def plan(opts, rex):
             compile(path.read_bytes(), str(path), 'exec')
         files[name] = managed.file(path.read_bytes(), 0o700 if executable else 0o600) if copy_files else {'link': str(path)}
 
-    if plugins & {'lens', 'vitals', 'usage', 'badges'}:
+    if plugins & {'lens', 'vitals', 'usage', 'badges', 'keymap'}:
         tools = ROOT / 'plugins/tools'
         for name in tool_modules(plugins):
             module = tools / name

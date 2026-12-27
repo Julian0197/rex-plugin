@@ -591,3 +591,75 @@ do
 
   print("PASS non-stacking leading badges and self-healing polluted labels")
 end
+
+-- Regression: starred tab preserves ⭐ across status transitions and writes panes-<slug>.json
+do
+  local sid3 = "session:star"
+  local blk = {block_id="block:44444444", label="shell", creator_name="com.superlogical.terminal"}
+  local swin = {window_id="window:44444444", label="⏳ ⭐ MCPAPP 网关", layers={{kind="tiled", blocks={blk}}}}
+  local sview = {label="工作区", windows={swin}, active_window_id=swin.window_id}
+  local state, updated = "working", "1970-01-01T00:01:00Z"
+  local sfiles, sevents, stimers = {}, {}, {}
+  local function sflush()
+    local q = stimers
+    stimers = {}
+    table.sort(q, function(x, y) return x.delay < y.delay end)
+    for _, t in ipairs(q) do if not t.cancelled then t.run() end end
+  end
+  local function scall(method, arg)
+    if method == "session.list" then return {sessions={{session_id=sid3, label="工作区"}}} end
+    if method == "session.view" then return copy(sview) end
+    if method == "session.set_window_label" then
+      swin.label = arg.label
+      return {revision=1}
+    end
+    if method == "block.method" and arg.method == "program_status" then
+      return {records={{state=state, app="antigravity", updated_at=updated}}}
+    end
+    return {}
+  end
+  local sstub = {
+    args={shared_seen=true, history=true}, call=scall, json=json,
+    exec=function() return {code=1} end,
+    on=function(name, cb) sevents[name] = cb end,
+    after=function(delay, cb)
+      local t = {delay=delay or 0, run=cb, cancel=function(self) self.cancelled = true end}
+      table.insert(stimers, t)
+      return t
+    end,
+  }
+  local sfs = {open=function(path, mode)
+    if mode == 'r' and not sfiles[path] then return nil end
+    if mode == 'w' then sfiles[path] = '' end
+    return {read=function() return sfiles[path] end, close=function() return true end,
+            write=function(_, c) sfiles[path] = c return true end}
+  end}
+  local senv = setmetatable({rex=sstub, io=sfs, os={getenv=function() return "/fake4" end,
+    time=function() return 200 end, remove=function(p) sfiles[p]=nil end,
+    rename=function(a, b) sfiles[b], sfiles[a] = sfiles[a], nil return true end}}, {__index=_G})
+  setfenv(assert(loadfile("plugins/status-badges/status-badges.lua")), senv)()
+  sflush()
+  sflush()
+  eq(swin.label, "⏳ ⭐ MCPAPP 网关")
+  local inv = sfiles['/fake4/.cache/rex-tools/panes-local.json']
+  assert(type(inv) == 'table', 'expected panes-local.json snapshot')
+  eq(inv.ts, 200)
+  eq(inv.sessions[1].id, sid3)
+  eq(inv.sessions[1].label, "工作区")
+  eq(inv.sessions[1].windows[1].label, "⏳ ⭐ MCPAPP 网关")
+  eq(inv.sessions[1].windows[1].blocks[1].id, blk.block_id)
+
+  state, updated = "done", "1970-01-01T00:02:00Z"
+  sevents["terminal.program_status_changed"]({session_id=sid3, block_id=blk.block_id}, {state="done"})
+  sflush()
+  sflush()
+  eq(swin.label, "✅ ⭐ MCPAPP 网关")
+
+  state = "idle"
+  sevents["terminal.program_status_changed"]({session_id=sid3, block_id=blk.block_id}, {state="idle"})
+  sflush()
+  sflush()
+  eq(swin.label, "⭐ MCPAPP 网关")
+  eq(sfiles['/fake4/.cache/rex-tools/panes-local.json'].sessions[1].windows[1].label, "⭐ MCPAPP 网关")
+  print("PASS starred tab preserves ⭐ and writes panes-local.json snapshot")
+end

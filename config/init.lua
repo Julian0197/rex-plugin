@@ -9,6 +9,13 @@ local function check_origin(ctx)
   end
 end
 
+local bin = (os.getenv('HOME') or '') .. '/.config/rex/bin/'
+local py = '/usr/bin/python3'
+local brew = io.open('/opt/homebrew/bin/python3', 'r')
+if brew then brew:close(); py = '/opt/homebrew/bin/python3' end
+if runtime then py = runtime.python end
+local card = bin .. 'tools/card.py'
+
 if enabled('keymap') then
   -- 切换深/浅色外观
   rex.bind("shift+cmd+l", "client.appearance.switch_mode", { mode = "toggle" })
@@ -26,14 +33,119 @@ if enabled('keymap') then
   rex.bind("alt+shift+cmd+t", "pane.move_to_new_tab")
   rex.bind("shift+cmd+f", "client.sidebar.filter.focus")
   rex.bind("alt+shift+cmd+c", "session.collapse_others")
-end
 
-local bin = (os.getenv('HOME') or '') .. '/.config/rex/bin/'
-local py = '/usr/bin/python3'
-local brew = io.open('/opt/homebrew/bin/python3', 'r')
-if brew then brew:close(); py = '/opt/homebrew/bin/python3' end
-if runtime then py = runtime.python end
-local card = bin .. 'tools/card.py'
+  local STAR = "⭐ "
+  local STATUS_BADGES = {"🔴 ", "🟠 ", "⏳ ", "✅ "}
+  local function split_status_prefix(s)
+    local prefix = ""
+    local body = s or ""
+    while true do
+      local matched = false
+      for _, p in ipairs(STATUS_BADGES) do
+        if body:sub(1, #p) == p then
+          prefix = prefix .. p
+          body = body:sub(#p + 1)
+          matched = true
+          break
+        end
+      end
+      if not matched then return prefix, body end
+    end
+  end
+  local function is_starred(lbl)
+    local _, body = split_status_prefix(lbl or "")
+    return body:sub(1, #STAR) == STAR
+  end
+
+  rex.action{
+    name = 'star_tab', title = 'Star · Toggle Tab Star',
+    run = function(ctx)
+      local view = assert(rex.session.view{})
+      local wins = view.windows or {}
+      local wid = view.active_window_id
+      if ctx and ctx.block_id then
+        for _, w in ipairs(wins) do
+          for _, l in ipairs(w.layers or {}) do
+            for _, b in ipairs(l.blocks or {}) do
+              if b.block_id == ctx.block_id then wid = w.window_id end
+            end
+          end
+        end
+      end
+      local win, idx
+      for i, w in ipairs(wins) do
+        if w.window_id == wid then win, idx = w, i break end
+      end
+      if not win then return end
+      local prefix, body = split_status_prefix(win.label or "")
+      if body:sub(1, #STAR) == STAR then
+        local new_label = prefix .. body:sub(#STAR + 1)
+        assert(rex.session.set_window_label{ window_id = wid, label = new_label })
+        local has_later_star = false
+        for i = idx + 1, #wins do
+          if is_starred(wins[i].label) then has_later_star = true break end
+        end
+        if has_later_star then
+          local target
+          for _, w in ipairs(wins) do
+            if w.window_id ~= wid and not is_starred(w.label) then target = w break end
+          end
+          if target then
+            local next_win = wins[idx + 1]
+            if not next_win or next_win.window_id ~= target.window_id then
+              assert(rex.session.move_window{ window_id = wid, before_window_id = target.window_id })
+            end
+          else
+            assert(rex.session.move_window{ window_id = wid })
+          end
+        end
+      else
+        local base = body ~= "" and body or ("Window " .. wid:sub(-8))
+        local new_label = prefix .. STAR .. base
+        assert(rex.session.set_window_label{ window_id = wid, label = new_label })
+        for i, w in ipairs(wins) do
+          if w.window_id ~= wid and not is_starred(w.label) then
+            if i < idx then
+              assert(rex.session.move_window{ window_id = wid, before_window_id = w.window_id })
+            end
+            break
+          end
+        end
+      end
+    end,
+  }
+  rex.bind('shift+cmd+s', 'star_tab')
+
+  rex.action{
+    name = 'jump_pane', title = 'Jump · Search tabs & panes…',
+    run = function()
+      local r = assert(rex.exec({py, bin .. 'tools/jump.py', 'list'}, {timeout = 8}))
+      if not r.ok then error('Jump could not list tabs and panes.') end
+      local entries = rex.json.decode(r.stdout) or {}
+      local items = {}
+      for i, entry in ipairs(entries) do
+        items[i] = {id = tostring(i), title = entry.title, subtitle = entry.subtitle, detail = entry.detail}
+      end
+      if #items == 0 then items[1] = {id = 'empty', title = 'No tabs or panes found'} end
+      local choice = rex.ui.pick{
+        title = 'Jump · Tabs & Panes',
+        placeholder = 'Search ⭐, host, session, tab or pane…',
+        items = items,
+      }
+      if not choice or choice == 'empty' then return end
+      local entry = entries[tonumber(choice)]
+      if not entry then return end
+      if entry.block_id then
+        pcall(rex.exec, {py, bin .. 'tools/jump.py', 'focus', entry.host, entry.session_id, entry.block_id}, {timeout = 4})
+      end
+      assert(rex.client.queue('session.select', {
+        session_id = entry.session_id,
+        window_id = entry.window_id,
+      }))
+    end,
+  }
+  rex.bind('shift+cmd+j', 'jump_pane')
+end
 
 -- The Mac client can be looking at a different tab from the server's active window.
 local function context(ctx, name)
