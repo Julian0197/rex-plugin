@@ -49,7 +49,6 @@ Renders D2, Mermaid (`flowchart`/`graph`), SVG, or PNG diagrams natively in Rex 
 | --- | --- | --- | --- |
 | `⇧⌘S` | `star_tab` | `keymap` | Toggle `⭐` star on the current tab and pin starred tabs at the top of the session |
 | `⇧⌘J` | `jump_pane` | `keymap` | Cross-host fuzzy picker to search `⭐`, hosts, sessions, tabs, and split panes and jump straight to the pane |
-| `⇧⌘F` | `client.sidebar.filter.focus` | `keymap` | Focus the native sidebar Tab Filter search box |
 | `⇧⌥⌘C` | `session.collapse_others` | `keymap` | Collapse all sessions except the active one |
 | `⇧⌘L` | `client.appearance.switch_mode` | `keymap` | Toggle Light / Dark appearance |
 
@@ -71,7 +70,7 @@ Renders D2, Mermaid (`flowchart`/`graph`), SVG, or PNG diagrams natively in Rex 
 | **Vitals** (`⇧⌘I`) | `j`/`k` or arrows select host · `Space` history · `Tab` 15/60m · `o` open Komari · `r` refresh · `q` / `Esc` / `⇧⌘I` close |
 | **Diagram** (`⌥⌘G`) | `t` Light/Dark theme · `s` Clean/Sketch style (D2) · `o` open full-res SVG · `q` / `Esc` / `⌥⌘G` close |
 
-> **Note on right-click menus**: Rex currently does not expose a plugin API to extend the sidebar context menu. `Star · Toggle Tab Star` is available via `⇧⌘S` and from the Command Palette (`⌘`). Rex's built-in **Activity** view (`👁` button in the sidebar header) groups tabs by priority/status (`blocked` / `error` / `done` / `working` / `idle`).
+> **Note on built-in shortcuts & right-click menus**: Rex already provides native menu shortcuts — **`⌘P`** (Go to Anything), **`⌘K`** (Go to Session), **`⌘.`** (Toggle Activity view grouped by priority/status), and **`⇧⌘F`** (Focus Tab Filter) — so `rex-plugin` does not duplicate them. Rex currently does not expose a plugin API to extend the sidebar context menu; `Star · Toggle Tab Star` is available via `⇧⌘S` and from the Command Palette (`⇧⌘P`).
 
 ## Choose plugins
 
@@ -84,7 +83,7 @@ The default selection is **Lens** on this Mac. A fresh default install creates n
 | `vitals` | `⇧⌘I` | CPU, memory, disk, network rates, capacity, and history | Komari on the Mac |
 | `diagram` | `⌥⌘G` | PNG, D2, SVG, and Mermaid viewer, CLI, and two agent skills | `d2` and `librsvg` for D2, `mmdc` for advanced Mermaid |
 | `badges` | Automatic | Task titles, prepended status badges, activity history, `panes-*.json` inventory, and optional [Smart Titles](docs/installation.md#smart-titles) | `launchd` and OSC 7501 status events |
-| `keymap` | `⇧⌘S`, `⇧⌘J`, `⇧⌘F`, `⌥⌘H/J/K/L` | Star/pin tab, cross-host pane jump, sidebar filter & collapse, Vim-style splits, and appearance toggle | None |
+| `keymap` | `⇧⌘S`, `⇧⌘J`, `⌥⌘H/J/K/L` | Star/pin tab, cross-host pane jump, session collapse, Vim-style splits, and appearance toggle | None |
 
 ## Quick start
 

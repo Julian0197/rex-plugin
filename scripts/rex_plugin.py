@@ -32,7 +32,7 @@ PLUGINS = {
     'keymap': {'pane.focus.left': 'alt+cmd+h', 'pane.focus.down': 'alt+cmd+j',
                'pane.focus.up': 'alt+cmd+k', 'pane.focus.right': 'alt+cmd+l',
                'pane.move_to_tab': 'shift+cmd+m', 'pane.move_to_new_tab': 'alt+shift+cmd+t',
-               'client.sidebar.filter.focus': 'shift+cmd+f', 'session.collapse_others': 'alt+shift+cmd+c',
+               'session.collapse_others': 'alt+shift+cmd+c',
                'star_tab': 'shift+cmd+s', 'jump_pane': 'shift+cmd+j',
                'client.mode.enter': 'alt+cmd+r', 'client.appearance.switch_mode': 'shift+cmd+l'},
 }

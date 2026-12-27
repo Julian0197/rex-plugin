@@ -46,7 +46,6 @@ Centered, theme-native floating card triggered via **`Shift + Cmd + U`** (single
 - `Option + Cmd + R` — Enter `resize` mode (`h/j/k/l` resize by 5%, `=` balance splits, `Enter` / `Esc` exit)
 - `Shift + Cmd + M` — Move pane into another tab
 - `Shift + Option + Cmd + T` — Move pane to a new tab
-- `Shift + Cmd + F` — Focus sidebar Tab Filter
 - `Shift + Option + Cmd + C` — Collapse other sessions
 - `Shift + Cmd + S` — Toggle `⭐` star on the current tab and pin starred tabs at the top of the session
 - `Shift + Cmd + J` — Cross-host fuzzy picker to search `⭐`, hosts, sessions, tabs, and split panes and jump straight to the selected pane

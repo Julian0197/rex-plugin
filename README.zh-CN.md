@@ -49,7 +49,6 @@
 | --- | --- | --- | --- |
 | `⇧⌘S` | `star_tab` | `keymap` | 给当前 Tab 切换 `⭐` 星标，并自动置顶到当前 Session 星标区 |
 | `⇧⌘J` | `jump_pane` | `keymap` | 跨主机模糊搜索 `⭐`、主机、Session、Tab、Pane 并直达目标 Pane |
-| `⇧⌘F` | `client.sidebar.filter.focus` | `keymap` | 聚焦左侧边栏原生 Tab 过滤搜索框 |
 | `⇧⌥⌘C` | `session.collapse_others` | `keymap` | 折叠除当前外的其它 Session |
 | `⇧⌘L` | `client.appearance.switch_mode` | `keymap` | 切换浅色 / 深色外观 |
 
@@ -71,7 +70,7 @@
 | **Vitals**（`⇧⌘I`） | `j`/`k` 或方向键选主机 · `Space` 历史趋势 · `Tab` 切换 15/60 分钟 · `o` 打开 Komari · `r` 刷新 · `q` / `Esc` / `⇧⌘I` 关闭 |
 | **Diagram**（`⌥⌘G`） | `t` 切换浅/深主题 · `s` 切换 Clean/Sketch 风格（D2） · `o` 打开完整 SVG · `q` / `Esc` / `⌥⌘G` 关闭 |
 
-> **关于右键菜单**：Rex 目前未提供扩展侧边栏右键菜单的插件 API。星标收藏除 `⇧⌘S` 外，也可通过顶部 `⌘` Command Palette 搜索 `Star` 触发。顶部栏的 **眼睛图标（Activity 视图）** 原生支持按优先级/状态（`blocked` / `error` / `done` / `working` / `idle`）分组显示。
+> **关于原生快捷键与右键菜单**：Rex 原生菜单已内置 **`⌘P`**（Go to Anything）、**`⌘K`**（Go to Session）、**`⌘.`**（Activity 视图，按优先级/状态分组）、**`⇧⌘F`**（Focus Tab Filter），因此 `rex-plugin` 不再重复绑定。Rex 目前未提供扩展侧边栏右键菜单的插件 API；星标收藏除 `⇧⌘S` 外，也可通过命令面板（`⇧⌘P`）搜索 `Star` 触发。
 
 ## 按需启用
 
@@ -84,7 +83,7 @@
 | `vitals` | `⇧⌘I` | Komari 监控和历史趋势，凭据保存在 Mac 钥匙串 |
 | `diagram` | `⌥⌘G` | PNG 查看、绘图 CLI 和两份 Agent 技能。D2 渲染需要 `d2` 和 `librsvg`，复杂 Mermaid 需要 `mmdc` |
 | `badges` | 自动 | 任务命名、前置状态徽标、状态历史、`panes-*.json` 快照，以及可选 [Smart Titles](docs/installation.md#smart-titles)。依赖 `launchd` 和 OSC 7501 |
-| `keymap` | `⇧⌘S`、`⇧⌘J`、`⇧⌘F`、`⌥⌘H/J/K/L` | 星标置顶、跨主机 Pane 快切、侧边栏过滤/折叠、Vim 分屏操作和外观切换 |
+| `keymap` | `⇧⌘S`、`⇧⌘J`、`⌥⌘H/J/K/L` | 星标置顶、跨主机 Pane 快切、折叠其他 Session、Vim 分屏操作和外观切换 |
 
 ## 快速上手
 

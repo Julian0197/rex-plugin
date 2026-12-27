@@ -31,7 +31,6 @@ if enabled('keymap') then
   rex.bind("resize/enter", "client.mode.exit")
   rex.bind("shift+cmd+m", "pane.move_to_tab")
   rex.bind("alt+shift+cmd+t", "pane.move_to_new_tab")
-  rex.bind("shift+cmd+f", "client.sidebar.filter.focus")
   rex.bind("alt+shift+cmd+c", "session.collapse_others")
 
   local STAR = "⭐ "
