@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Plugin guide](docs/plugins.md) · [Setup & migration](docs/installation.md) · [Development](docs/development.md) · [Troubleshooting](docs/troubleshooting.md)
 
-Turn [Rex for Mac](https://www.superlogical.com/rex/docs) into a multi-host agent cockpit: live tab status badges, starred/pinned tabs, cross-host pane search & jump, terminal link/commit Lens, quota & machine vitals cards, high-DPI Diagram previews, and Vim-style split controls — each plugin optional and independently managed.
+Turn [Rex for Mac](https://www.superlogical.com/rex/docs) into a multi-host agent cockpit: live tab status badges, starred/pinned tabs, terminal link/commit Lens, quota & machine vitals cards, high-DPI Diagram previews, and Vim-style split controls — each plugin optional and independently managed.
 
 ## Feature Showcase
 
@@ -11,13 +11,6 @@ Turn [Rex for Mac](https://www.superlogical.com/rex/docs) into a multi-host agen
 Prepends live OSC 7501 status emojis (`🔴` error, `🟠` blocked, `⏳` working, `✅` unread done) in front of every tab label across **This Mac and trusted remote hosts**, so long titles never clip them. Pairs with optional [Smart Titles](docs/installation.md#smart-titles) (Claude Code / Codex / Antigravity) and persistent **`⭐` star & pin** (`⇧⌘S`) that survives status transitions.
 
 ![Sidebar status badges, Smart Titles, and starred pinned tabs](docs/assets/sidebar-badges-stars.png)
-
-### Cross-Host Tab & Pane Quick-Jump (`⇧⌘J`) and Lens (`⇧⌘X`)
-
-- **Jump (`⇧⌘J`)** searches `⭐` starred tabs, hosts, sessions, tabs, and individual split panes across **This Mac and trusted remote hosts**, sorted by `⭐` → `🔴` → `🟠` → `⏳` → `✅` → local first, backed by real-time `panes-*.json` caches with parallel SSH fallback.
-- **Lens (`⇧⌘X`)** scans recent terminal output (OSC 8 hyperlinks + plain URLs), loopback previews, verified Git commits, LogIDs, and custom lookup rules on demand.
-
-![Cross-host Jump picker and Lens reference picker](docs/assets/jump-and-lens.png)
 
 ### Usage (`⇧⌘U`) & Vitals (`⇧⌘I`) Floating Cards
 
@@ -48,7 +41,6 @@ Renders D2, Mermaid (`flowchart`/`graph`), SVG, or PNG diagrams natively in Rex 
 | Shortcut | Action | Plugin | Description |
 | --- | --- | --- | --- |
 | `⇧⌘S` | `star_tab` | `keymap` | Toggle `⭐` star on the current tab and pin starred tabs at the top of the session |
-| `⇧⌘J` | `jump_pane` | `keymap` | Cross-host fuzzy picker to search `⭐`, hosts, sessions, tabs, and split panes and jump straight to the pane |
 | `⇧⌥⌘C` | `session.collapse_others` | `keymap` | Collapse all sessions except the active one |
 | `⇧⌘L` | `client.appearance.switch_mode` | `keymap` | Toggle Light / Dark appearance |
 
@@ -82,8 +74,8 @@ The default selection is **Lens** on this Mac. A fresh default install creates n
 | `usage` | `⇧⌘U` | Quotas and optional billing | Local Codex history or a supported CLI, `launchd` |
 | `vitals` | `⇧⌘I` | CPU, memory, disk, network rates, capacity, and history | Komari on the Mac |
 | `diagram` | `⌥⌘G` | PNG, D2, SVG, and Mermaid viewer, CLI, and two agent skills | `d2` and `librsvg` for D2, `mmdc` for advanced Mermaid |
-| `badges` | Automatic | Task titles, prepended status badges, activity history, `panes-*.json` inventory, and optional [Smart Titles](docs/installation.md#smart-titles) | `launchd` and OSC 7501 status events |
-| `keymap` | `⇧⌘S`, `⇧⌘J`, `⌥⌘H/J/K/L` | Star/pin tab, cross-host pane jump, session collapse, Vim-style splits, and appearance toggle | None |
+| `badges` | Automatic | Task titles, prepended status badges, activity history, and optional [Smart Titles](docs/installation.md#smart-titles) | `launchd` and OSC 7501 status events |
+| `keymap` | `⇧⌘S`, `⇧⌥⌘C`, `⌥⌘H/J/K/L` | Star/pin tab, session collapse, Vim-style splits, and appearance toggle | None |
 
 ## Quick start
 

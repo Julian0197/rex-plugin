@@ -2,7 +2,7 @@
 
 [English](README.md) · [插件使用手册](docs/plugins.md) · [安装和迁移](docs/installation.md) · [开发指南](docs/development.md) · [排查指南](docs/troubleshooting.md)
 
-把 [Rex for Mac](https://www.superlogical.com/rex/docs) 变成多主机 Agent 工作台：实时状态徽标、星标置顶收藏、跨主机搜索直达 Pane、终端链接/提交 Lens、额度与机器监控浮层、高 DPI 图表预览以及 Vim 风格分屏键位。所有插件均可按需单独启用。
+把 [Rex for Mac](https://www.superlogical.com/rex/docs) 变成多主机 Agent 工作台：实时状态徽标、星标置顶收藏、终端链接/提交 Lens、额度与机器监控浮层、高 DPI 图表预览以及 Vim 风格分屏键位。所有插件均可按需单独启用。
 
 ## 功能与截图
 
@@ -11,13 +11,6 @@
 在 **This Mac 与受信任的远端主机** 的每个 Tab 标题最前面实时显示 OSC 7501 状态 emoji（`🔴` 报错、`🟠` 待确认/审批、`⏳` 运行中、`✅` 未读完成），长标题也不会截断状态。可配合可选的 [Smart Titles](docs/installation.md#smart-titles)（支持 Claude Code / Codex / Antigravity），以及持久保留在状态 emoji 之后的 **`⭐` 星标置顶**（`⇧⌘S`）。
 
 ![侧边栏状态徽标、Smart Titles 与星标置顶 Tab](docs/assets/sidebar-badges-stars.png)
-
-### 跨主机 Tab/Pane 快切（`⇧⌘J`）与 Lens（`⇧⌘X`）
-
-- **Jump（`⇧⌘J`）**：一次列出 **This Mac 与受信任远端主机** 的所有 Tab 和分屏 Pane，按 **`⭐` 星标 → `🔴` → `🟠` → `⏳` → `✅` → 本机优先** 排序。支持搜索 `⭐`、主机、Session、Tab、Pane 并回车直达对应 Pane；由 `panes-*.json` 实时缓存加速，缓存缺失或过期时自动并行 SSH 回退。
-- **Lens（`⇧⌘X`）**：按需扫描最近一屏终端输出里的普通 URL、OSC 8 标题链接、本地预览、已验证 Git 提交、LogID 及自定义规则。
-
-![跨主机 Jump 选择器与 Lens 引用选择器](docs/assets/jump-and-lens.png)
 
 ### Usage（`⇧⌘U`）与 Vitals（`⇧⌘I`）浮层卡片
 
@@ -48,7 +41,6 @@
 | 快捷键 | 动作 | 所属插件 | 说明 |
 | --- | --- | --- | --- |
 | `⇧⌘S` | `star_tab` | `keymap` | 给当前 Tab 切换 `⭐` 星标，并自动置顶到当前 Session 星标区 |
-| `⇧⌘J` | `jump_pane` | `keymap` | 跨主机模糊搜索 `⭐`、主机、Session、Tab、Pane 并直达目标 Pane |
 | `⇧⌥⌘C` | `session.collapse_others` | `keymap` | 折叠除当前外的其它 Session |
 | `⇧⌘L` | `client.appearance.switch_mode` | `keymap` | 切换浅色 / 深色外观 |
 
@@ -82,8 +74,8 @@
 | `usage` | `⇧⌘U` | 额度和账单。可只读本机 Codex 记录，使用 `launchd` 刷新 |
 | `vitals` | `⇧⌘I` | Komari 监控和历史趋势，凭据保存在 Mac 钥匙串 |
 | `diagram` | `⌥⌘G` | PNG 查看、绘图 CLI 和两份 Agent 技能。D2 渲染需要 `d2` 和 `librsvg`，复杂 Mermaid 需要 `mmdc` |
-| `badges` | 自动 | 任务命名、前置状态徽标、状态历史、`panes-*.json` 快照，以及可选 [Smart Titles](docs/installation.md#smart-titles)。依赖 `launchd` 和 OSC 7501 |
-| `keymap` | `⇧⌘S`、`⇧⌘J`、`⌥⌘H/J/K/L` | 星标置顶、跨主机 Pane 快切、折叠其他 Session、Vim 分屏操作和外观切换 |
+| `badges` | 自动 | 任务命名、前置状态徽标、状态历史，以及可选 [Smart Titles](docs/installation.md#smart-titles)。依赖 `launchd` 和 OSC 7501 |
+| `keymap` | `⇧⌘S`、`⇧⌥⌘C`、`⌥⌘H/J/K/L` | 星标置顶、折叠其他 Session、Vim 分屏操作和外观切换 |
 
 ## 快速上手
 

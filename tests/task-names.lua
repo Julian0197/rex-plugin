@@ -592,7 +592,7 @@ do
   print("PASS non-stacking leading badges and self-healing polluted labels")
 end
 
--- Regression: starred tab preserves ⭐ across status transitions and writes panes-<slug>.json
+-- Regression: starred tab preserves ⭐ across status transitions
 do
   local sid3 = "session:star"
   local blk = {block_id="block:44444444", label="shell", creator_name="com.superlogical.terminal"}
@@ -639,27 +639,16 @@ do
     rename=function(a, b) sfiles[b], sfiles[a] = sfiles[a], nil return true end}}, {__index=_G})
   setfenv(assert(loadfile("plugins/status-badges/status-badges.lua")), senv)()
   sflush()
-  sflush()
   eq(swin.label, "⏳ ⭐ MCPAPP 网关")
-  local inv = sfiles['/fake4/.cache/rex-tools/panes-local.json']
-  assert(type(inv) == 'table', 'expected panes-local.json snapshot')
-  eq(inv.ts, 200)
-  eq(inv.sessions[1].id, sid3)
-  eq(inv.sessions[1].label, "工作区")
-  eq(inv.sessions[1].windows[1].label, "⏳ ⭐ MCPAPP 网关")
-  eq(inv.sessions[1].windows[1].blocks[1].id, blk.block_id)
 
   state, updated = "done", "1970-01-01T00:02:00Z"
   sevents["terminal.program_status_changed"]({session_id=sid3, block_id=blk.block_id}, {state="done"})
-  sflush()
   sflush()
   eq(swin.label, "✅ ⭐ MCPAPP 网关")
 
   state = "idle"
   sevents["terminal.program_status_changed"]({session_id=sid3, block_id=blk.block_id}, {state="idle"})
   sflush()
-  sflush()
   eq(swin.label, "⭐ MCPAPP 网关")
-  eq(sfiles['/fake4/.cache/rex-tools/panes-local.json'].sessions[1].windows[1].label, "⭐ MCPAPP 网关")
-  print("PASS starred tab preserves ⭐ and writes panes-local.json snapshot")
+  print("PASS starred tab preserves ⭐ across status transitions")
 end

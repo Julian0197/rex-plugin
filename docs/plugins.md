@@ -48,7 +48,6 @@ Centered, theme-native floating card triggered via **`Shift + Cmd + U`** (single
 - `Shift + Option + Cmd + T` — Move pane to a new tab
 - `Shift + Option + Cmd + C` — Collapse other sessions
 - `Shift + Cmd + S` — Toggle `⭐` star on the current tab and pin starred tabs at the top of the session
-- `Shift + Cmd + J` — Cross-host fuzzy picker to search `⭐`, hosts, sessions, tabs, and split panes and jump straight to the selected pane
 - `Shift + Cmd + U` — Toggle Usage & Billing floating card
 - `Option + Cmd + G` — Toggle Diagram floating viewer (clipboard D2/Mermaid or last rendered diagram)
 

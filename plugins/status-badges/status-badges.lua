@@ -39,8 +39,7 @@ local PRIORITY = {
 }
 
 -- State
-local sessions = {}          -- [sid] = { label, active_window_id = wid, windows = { [wid] = win_meta }, window_order = { wid, ... } }
-local session_order = {}     -- ordered list of known session IDs
+local sessions = {}          -- [sid] = { active_window_id = wid, windows = { [wid] = win_meta } }
 local block_to_win = {}      -- [bid] = { session_id = sid, window_id = wid }
 local block_records = {}     -- [bid] = { label, { state, app, owner, ts }, ... }
 local seen_ts = {}           -- [bid] = max seen unix timestamp (seconds)
@@ -51,55 +50,6 @@ local pending_sync = {}      -- [sid] = { timer, changed = { [bid] = true } }
 local pending_done_timers = {} -- [bid] = timer
 local pending_forget_wins = {} -- [wid] = timer
 local pending_forget_blocks = {} -- [bid] = timer
-local inventory_file = CACHE .. 'panes-' .. HOST_SLUG .. '.json'
-local inventory_timer
-
-local function track_session(sid)
-  for _, existing in ipairs(session_order) do
-    if existing == sid then return end
-  end
-  table.insert(session_order, sid)
-end
-
-local function untrack_session(sid)
-  for i = #session_order, 1, -1 do
-    if session_order[i] == sid then table.remove(session_order, i) end
-  end
-end
-
-local function schedule_inventory_write()
-  if not (rex.args and rex.args.history) then return end
-  if inventory_timer then return end
-  inventory_timer = rex.after(0.15, function()
-    inventory_timer = nil
-    local out_sessions = {}
-    for _, sid in ipairs(session_order) do
-      local s = sessions[sid]
-      if s then
-        local out_wins = {}
-        for _, wid in ipairs(s.window_order or {}) do
-          local w = s.windows[wid]
-          if w then
-            table.insert(out_wins, {
-              id = wid,
-              label = w.current_label or "",
-              blocks = w.blocks or {},
-            })
-          end
-        end
-        table.insert(out_sessions, {
-          id = sid,
-          label = s.label or "",
-          windows = out_wins,
-        })
-      end
-    end
-    local f = io.open(inventory_file .. '.tmp', 'w')
-    if not f then return end
-    local ok = f:write(rex.json.encode({ts = os.time(), sessions = out_sessions}))
-    if f:close() and ok then os.rename(inventory_file .. '.tmp', inventory_file) end
-  end)
-end
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -568,7 +518,6 @@ local function apply_window_badge(sid, wid, fresh)
     remember(wid, target ~= original and {
       label = target, original = original, primary = win.primary,
     } or nil)
-    schedule_inventory_write()
   end
 end
 
@@ -683,21 +632,19 @@ local function sync_session(sid, fetch_statuses, changed)
 
   local prev_wins = sessions[sid] and sessions[sid].windows or {}
   local windows = {}
-  local window_order = {}
   for bid, loc in pairs(block_to_win) do
     if loc.session_id == sid then block_to_win[bid] = nil end
   end
 
   for _, w in ipairs(view.windows or {}) do
     local wid, raw = w.window_id, w.label or ""
-    table.insert(window_order, wid)
     if pending_forget_wins[wid] then
       pending_forget_wins[wid]:cancel()
       pending_forget_wins[wid] = nil
     end
     local base = original_label(wid, raw)
     local prev = prev_wins[wid] or managed[wid]
-    local win = {current_label = raw, block_ids = {}, blocks = {}}
+    local win = {current_label = raw, block_ids = {}}
     local tasks = {}
     windows[wid] = win
     if not is_default_window_label(wid, raw) and base ~= "" then win.base_label = base end
@@ -730,25 +677,13 @@ local function sync_session(sid, fetch_statuses, changed)
             table.insert(tasks, {name=name, topic=entry.summary and entry.summary.topic})
           end
         end
-        table.insert(win.blocks, {
-          id = bid,
-          label = block_records[bid].label or blk.label or "",
-          kind = layer.kind or "tiled",
-        })
       end
     end
     win.task = summarize_tab(tasks, win.task)
   end
 
-  sessions[sid] = {
-    label = view.label or "",
-    active_window_id = view.active_window_id,
-    windows = windows,
-    window_order = window_order,
-  }
-  track_session(sid)
+  sessions[sid] = {active_window_id = view.active_window_id, windows = windows}
   for wid in pairs(windows) do apply_window_badge(sid, wid, true) end
-  schedule_inventory_write()
   return true
 end
 
@@ -964,8 +899,6 @@ rex.on("session_destroyed", function(ctx, ev)
     if pending_sync[sid] then pending_sync[sid].timer:cancel() pending_sync[sid] = nil end
     local old_wins = sessions[sid] and sessions[sid].windows or {}
     sessions[sid] = nil
-    untrack_session(sid)
-    schedule_inventory_write()
     for wid in pairs(old_wins) do schedule_forget_window(wid) end
     for bid, loc in pairs(block_to_win) do
       if loc.session_id == sid then

@@ -114,36 +114,6 @@ if enabled('keymap') then
     end,
   }
   rex.bind('shift+cmd+s', 'star_tab')
-
-  rex.action{
-    name = 'jump_pane', title = 'Jump · Search tabs & panes…',
-    run = function()
-      local r = assert(rex.exec({py, bin .. 'tools/jump.py', 'list'}, {timeout = 8}))
-      if not r.ok then error('Jump could not list tabs and panes.') end
-      local entries = rex.json.decode(r.stdout) or {}
-      local items = {}
-      for i, entry in ipairs(entries) do
-        items[i] = {id = tostring(i), title = entry.title, subtitle = entry.subtitle, detail = entry.detail}
-      end
-      if #items == 0 then items[1] = {id = 'empty', title = 'No tabs or panes found'} end
-      local choice = rex.ui.pick{
-        title = 'Jump · Tabs & Panes',
-        placeholder = 'Search ⭐, host, session, tab or pane…',
-        items = items,
-      }
-      if not choice or choice == 'empty' then return end
-      local entry = entries[tonumber(choice)]
-      if not entry then return end
-      if entry.block_id then
-        pcall(rex.exec, {py, bin .. 'tools/jump.py', 'focus', entry.host, entry.session_id, entry.block_id}, {timeout = 4})
-      end
-      assert(rex.client.queue('session.select', {
-        session_id = entry.session_id,
-        window_id = entry.window_id,
-      }))
-    end,
-  }
-  rex.bind('shift+cmd+j', 'jump_pane')
 end
 
 -- The Mac client can be looking at a different tab from the server's active window.
