@@ -100,6 +100,8 @@ rex-plugin uninstall --dry-run
 
 ## 隐私、多机与恢复
 
+想在退出 Agy 或 Codex 后继续输入命令，请在 Rex 的普通终端中运行 `agy` 或 `codex`。直接用 `--keep-open -- agy` 启动的窗格会在程序结束后保留输出，显示 `Exited` 时已无法输入。详见[排查指南](docs/troubleshooting.md#return-to-a-shell-after-exiting-agy-or-codex)。
+
 - 只需要 Codex 时可执行 `./install.sh --plugins lens,usage --providers codex`。
 - `--profile personal` 启用全部 6 个插件和仓库主题。**额外指定 `--shell` 会链接个人 Zsh 配置，其中 `codex` 别名关闭沙箱和审批。** 安装器不会主动修改 `.zshrc`。
 - 远端能力需通过 `--trust-host LABEL` 显式授权；额度汇总镜像需单独使用 `--usage-host LABEL` 授权。请先阅读[远端配置与权限](docs/installation.md#remote-hosts)。

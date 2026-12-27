@@ -12,8 +12,24 @@ plugins=(
   fast-syntax-highlighting
 )
 
-autoload -U compinit && compinit
-[[ -r "$ZSH/oh-my-zsh.sh" ]] && source "$ZSH/oh-my-zsh.sh"
+# Homebrew can export FPATH to child shells. Keep the search order stable
+# so nested shells can reuse the same Oh My Zsh completion cache.
+typeset -U fpath FPATH
+if [[ -n "${REX_BLOCK:-}" && -r "$HOME/.config/rex/shell.zsh" ]]; then
+  # shell.zsh adds these plugin directories after compinit.
+  fpath=("${(@)fpath:#$HOME/.local/share/rex-shell/plugins/zsh-completions/src}")
+  fpath=("${(@)fpath:#$HOME/.local/share/rex-shell/plugins/zsh-z}")
+fi
+if [[ -r "$ZSH/oh-my-zsh.sh" ]]; then
+  fpath=("${(@)fpath:#${ZSH_CACHE_DIR:-$ZSH/cache}/completions}")
+  # Oh My Zsh runs compinit before sourcing individual plugins.
+  if [[ -d "${ZSH_CUSTOM:-$ZSH/custom}/plugins/zsh-completions/src" ]]; then
+    fpath=("${ZSH_CUSTOM:-$ZSH/custom}/plugins/zsh-completions/src" $fpath)
+  fi
+  source "$ZSH/oh-my-zsh.sh"
+else
+  autoload -Uz compinit && compinit
+fi
 
 # Optional Node / JS / Python toolchains
 [[ -s "/opt/homebrew/opt/nvm/nvm.sh" ]] && source "/opt/homebrew/opt/nvm/nvm.sh"

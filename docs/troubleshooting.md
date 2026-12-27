@@ -17,3 +17,28 @@ Run `~/.local/bin/rex-plugin list` and `~/.local/bin/rex-plugin doctor` first. F
 | Diagram has no input | Copy a supported diagram on macOS or render a file first on the remote host. Try a PNG to check the viewer independently of D2, librsvg or Mermaid. |
 
 For the complete controls and optional configuration files see the [plugin guide](plugins.md).
+
+## Return to a shell after exiting Agy or Codex
+
+Open a regular Rex terminal in the project directory. At the shell prompt,
+run `agy` or `codex`. When the agent quits, the same shell can accept the
+next command. If the agent asks you to press Ctrl+C again, follow its prompt.
+
+This command creates a session with an interactive shell.
+
+```sh
+rex new "Project" -c "$PWD"
+```
+
+Open **Project** in Rex and run the agent there. With a direct command such
+as `rex new "Project" --keep-open -- agy`, the terminal runs only the agent.
+After it exits, `--keep-open` preserves its output. A pane marked **Exited**
+cannot accept input. Open a shell in another tab of the same session to continue.
+
+## Slow Zsh startup
+
+Oh My Zsh initializes completions itself. Add completion directories to
+`fpath` before sourcing Oh My Zsh and run `compinit` manually only in the
+fallback without Oh My Zsh. If you copied an earlier template, compare
+your `~/.zshrc` with [the current example](../config/zshrc.example).
+The installer leaves your `~/.zshrc` unchanged.
